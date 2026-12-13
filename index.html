@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dart Scorer</title>
+<link rel="stylesheet" href="style.css">
+<main>
+<header><h1>Dart Scorer</h1><label>Spiel <select id="start"><option>501</option><option>301</option></select></label><button id="restart">Neues Spiel</button></header>
+<section class="scores" aria-label="Restpunkte"><article id="player0">Spieler 1<strong id="score0">501</strong></article><article id="player1">Spieler 2<strong id="score1">501</strong></article></section>
+<p id="turn" aria-live="polite"></p>
+<section class="controls">
+<select id="devices" aria-label="Kamera"><option value="">Rückkamera / Standard</option></select>
+<button id="local">Kamera starten</button>
+<details><summary>Andere Kamera verbinden</summary>
+<div class="remote">
+<p>Öffne diese Seite auf beiden Geräten im selben WLAN. Starte die Kamera auf dem Kameragerät.</p>
+<button id="offer">Empfangscode erzeugen</button><button id="answer">Code beantworten</button><button id="accept">Antwort übernehmen</button>
+<label>Empfangs- oder Antwortcode einfügen<textarea id="input" rows="2"></textarea></label>
+<label>Erzeugter Code<textarea id="output" rows="2" readonly></textarea></label><button id="copy">Code kopieren</button>
+<p>Im selben WLAN kann die Verbindung je nach Router und Browser blockiert sein.</p>
+</div></details>
+</section>
+<video id="video" playsinline muted></video>
+<canvas id="board" aria-label="Kamerabild und Kalibrierung"></canvas>
+<p id="status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
+<section class="controls">
+<button id="calibrate">Scheibe kalibrieren</button><button id="arm">Leere Scheibe erfassen</button>
+<label>Spitze im Bild <select id="direction"><option value="0,-1">oberes Ende</option><option value="0,1">unteres Ende</option><option value="-1,0">linkes Ende</option><option value="1,0">rechtes Ende</option></select></label>
+</section>
+<section class="controls">
+<button id="miss">Fehlwurf (0)</button><button id="undo">Letzten Schritt rückgängig</button><button id="next">Aufnahme beenden</button>
+<form id="manual"><input id="hit" aria-label="Treffer manuell eingeben" placeholder="z. B. T20" maxlength="4" required><button>Treffer buchen</button></form>
+</section>
+</main>
+<script src="vision.js"></script><script src="app.js"></script>
+</html>
