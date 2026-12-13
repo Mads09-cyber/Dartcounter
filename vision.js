@@ -2,10 +2,12 @@
   const sectors = [20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
   // The four points are at outer double wire, in the order 20, 6, 3, 11.
   function calibrate(points,targets=[[0,-170],[170,0],[0,170],[-170,0]]) {
-    const matrix = points.flatMap(([x,y], i) => {
+    const rows = points.flatMap(([x,y], i) => {
       const [u,v] = targets[i];
       return [[x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v]];
     });
+    const matrix=rows.length===8?rows:Array.from({length:8},(_,i)=>
+      Array.from({length:9},(_,j)=>rows.reduce((sum,row)=>sum+row[i]*row[j],0)));
     for (let i=0; i<8; i++) {
       let pivot=i;
       for(let j=i+1;j<8;j++) if(Math.abs(matrix[j][i])>Math.abs(matrix[pivot][i])) pivot=j;
@@ -34,32 +36,60 @@
     if(radius>=99 && radius<=107) return [sector*3,'T'+sector,false];
     return [sector,String(sector),false];
   }
-  function region(change,width,height,threshold) {
+  function fitBoard(board,image) {
+    const project=calibrate(board,image);
+    const [c,f]=project(0,0);
+    // Invert the same projective transform so the overlay and scoring agree.
+    const probes=[[0,0],[170,0],[0,170],[-170,-170]];
+    const map=calibrate(probes.map(point=>project(...point)),probes);
+    const residuals=board.map(([x,y],i)=>{
+      const [u,v]=map(...image[i]);
+      return Math.hypot(u-x,v-y);
+    });
+    if(![c,f,...residuals].every(Number.isFinite))throw Error('Kalibrierpunkte ergeben keine gültige Scheibe.');
+    return {project,map,residuals,rms:Math.sqrt(residuals.reduce((sum,value)=>sum+value*value,0)/board.length)};
+  }
+  function wireDistance(x,y) {
+    const r=Math.hypot(x,y);
+    const ring=Math.min(...[6.35,15.9,99,107,162,170].map(edge=>Math.abs(r-edge)));
+    if(r<=15.9 || r>170)return ring;
+    const theta=Math.atan2(x,-y);
+    const interval=Math.PI/10;
+    const angular=Math.abs(theta-(Math.round(theta/interval-.5)+.5)*interval);
+    return Math.min(ring,r*Math.sin(angular));
+  }
+  function regions(change,width,height,threshold,minPixels) {
     const todo=new Int32Array(change.length);
-    let largest=[];
+    const found=[];
     for(let i=0;i<change.length;i++) {
-      if(change[i]<threshold) continue;
+      if(change[i]<threshold)continue;
       todo[0]=i;
       change[i]=0;
       let end=1;
-      for (let start=0;start<end;start++) {
+      for(let start=0;start<end;start++){
         const pixel=todo[start];
-        const x=pixel%width, y=Math.floor(pixel/width);
-        for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++) {
-          const nx=x+dx, ny=y+dy, next=pixel+dy*width+dx;
-          if(nx<0 || nx>=width || ny<0 || ny>=height || change[next]<threshold) continue;
+        const x=pixel%width,y=Math.floor(pixel/width);
+        for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+          const nx=x+dx,ny=y+dy,next=pixel+dy*width+dx;
+          if(nx<0 || nx>=width || ny<0 || ny>=height || change[next]<threshold)continue;
           change[next]=0;
           todo[end++]=next;
         }
       }
-      if(end>largest.length) largest=todo.slice(0,end);
+      if(end>=minPixels && end<=width*height*.035)found.push(todo.slice(0,end));
     }
-    return largest;
+    return found.sort((a,b)=>b.length-a.length).slice(0,5);
   }
-  function tip(change,width,height,threshold,direction,{minPixels=22,minLength=12,ratio=3,alignment=.34,report=()=>{}}={}) {
-    const points=region(change,width,height,threshold);
-    if(points.length<minPixels) {report('Die zusammenhängende Veränderung ist zu klein. Kamera näher an die Scheibe oder Empfindlichkeit erhöhen.');return null;}
-    if(points.length>width*height*.035) {report('Die Veränderung ist zu groß. Warte, bis nur der Dart im Bild bleibt.');return null;}
+  function tip(change,width,height,threshold,direction,options={}) {
+    const components=regions(change,width,height,threshold,options.minPixels??22);
+    for(const points of components){
+      const estimate=componentTip(points,width,direction,options);
+      if(estimate)return estimate;
+    }
+    options.report?.('Keine eindeutige neue Dartspitze sichtbar. Prüfe Kontrast, Winkel und Überdeckung.');
+    return null;
+  }
+  function componentTip(points,width,direction,{minLength=12,ratio=3,alignment=.34}={}) {
     let x=0,y=0;
     for(const p of points){x+=p%width;y+=Math.floor(p/width);}
     x/=points.length;y/=points.length;
@@ -69,25 +99,33 @@
       xx+=dx*dx;yy+=dy*dy;xy+=dx*dy;
     }
     const spread=Math.hypot(xx-yy,2*xy);
-    if((xx+yy+spread)<ratio*(xx+yy-spread)) {report('Veränderung erkannt, aber keine längliche Dartform. Prüfe den Kamerawinkel.');return null;}
+    if((xx+yy+spread)<ratio*(xx+yy-spread)) return null;
     const angle=Math.atan2(2*xy,xx-yy)/2;
     let ux=Math.cos(angle),uy=Math.sin(angle);
     const [dx,dy]=direction;
     if(ux*dx+uy*dy<0){ux=-ux;uy=-uy;}
-    if(Math.abs(ux*dx+uy*dy)<alignment) {report('Dartform erkannt. Prüfe die Einstellung „Spitze im Bild“.');return null;}
+    if(Math.abs(ux*dx+uy*dy)<alignment) return null;
     let edge=-Infinity,tail=Infinity;
     for(const p of points) {
       const projection=(p%width-x)*ux+(Math.floor(p/width)-y)*uy;
       edge=Math.max(edge,projection);tail=Math.min(tail,projection);
     }
-    if(edge-tail<minLength) {report('Die Dartform erscheint zu kurz. Kamera näher oder schräger zur Scheibe ausrichten.');return null;}
-    let sumX=0,sumY=0,count=0;
-    for(const p of points) {
-      const px=p%width,py=Math.floor(p/width);
-      if((px-x)*ux+(py-y)*uy>=edge-2){sumX+=px;sumY+=py;count++;}
+    if(edge-tail<minLength) return null;
+    const lateral=[];
+    let front=-Infinity;
+    for(const p of points){
+      const dx=p%width-x,dy=Math.floor(p/width)-y;
+      const along=dx*ux+dy*uy;
+      if(along>=edge-Math.min(5,(edge-tail)*.19)){
+        lateral.push(-dx*uy+dy*ux);
+        front=Math.max(front,along);
+      }
     }
-    return [sumX/count,sumY/count];
+    lateral.sort((a,b)=>a-b);
+    const offset=lateral[Math.floor(lateral.length/2)];
+    return [x+front*ux-offset*uy,y+front*uy+offset*ux];
   }
+
   function initial(start=501) {
     return {start,rest:[start,start],player:0,turn:[],latest:null,won:false,bust:false};
   }
@@ -104,7 +142,7 @@
   function next(game) {
     return game.won || !game.turn.length ? game : {...game,player:1-game.player,turn:[],bust:false};
   }
-  const api={calibrate,score,tip,initial,put,next};
+  const api={calibrate,fitBoard,wireDistance,score,tip,initial,put,next};
   if(typeof module!=='undefined') module.exports=api;
   else root.Darts=api;
 })(globalThis);

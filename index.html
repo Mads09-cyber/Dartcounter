@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dartcounter</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <main>
 <header>
   <h1>Dartcounter</h1>
@@ -71,6 +71,20 @@ Spieler 2</textarea></label>
   </details>
   <video id="video" playsinline muted></video>
   <canvas id="board" aria-label="Kamerabild und Kalibrierung"></canvas>
+  <div id="calibration-options" hidden>
+    <p id="calibration-note" role="status"></p>
+    <label for="anchor">Drahtpunkt wählen</label>
+    <select id="anchor"></select>
+    <canvas id="anchor-zoom" width="216" height="144" aria-label="Vergrößerter Ausschnitt des gewählten Drahtpunkts"></canvas>
+    <div class="actions" aria-label="Drahtpunkt pixelgenau verschieben">
+      <button id="nudge-left" aria-label="Drahtpunkt einen Bildpixel nach links">←</button>
+      <button id="nudge-up" aria-label="Drahtpunkt einen Bildpixel nach oben">↑</button>
+      <button id="nudge-down" aria-label="Drahtpunkt einen Bildpixel nach unten">↓</button>
+      <button id="nudge-right" aria-label="Drahtpunkt einen Bildpixel nach rechts">→</button>
+    </div>
+    <p id="calibration-count"></p>
+    <button id="save-calibration" disabled>Kalibrierung speichern</button>
+  </div>
   <p id="status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
   <section class="actions">
     <button id="calibrate">Scheibe kalibrieren</button><button id="arm">Leere Scheibe erfassen</button>
@@ -79,8 +93,8 @@ Spieler 2</textarea></label>
   </section>
 </details>
 </main>
-<script defer src="vision.js?v=3"></script>
-<script defer src="game.js?v=3"></script>
-<script defer src="score.js?v=3"></script>
-<script defer src="camera.js?v=3"></script>
+<script defer src="vision.js?v=4"></script>
+<script defer src="game.js?v=4"></script>
+<script defer src="score.js?v=4"></script>
+<script defer src="camera.js?v=4"></script>
 </html>

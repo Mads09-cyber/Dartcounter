@@ -2,8 +2,17 @@
 if(!readOnly){
 const video=byId('video'), canvas=byId('board'), context=canvas.getContext('2d');
 const raw=document.createElement('canvas'), pixels=raw.getContext('2d',{willReadFrequently:true});
-const {calibrate,score,tip}=Darts;
-const steps=['20 (oben)','6 (rechts)','3 (unten)','11 (links)'];
+const {fitBoard,wireDistance,score,tip}=Darts;
+const sectors=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
+const ray=(index,r)=>[r*Math.sin((index+.5)*Math.PI/10),-r*Math.cos((index+.5)*Math.PI/10)];
+const anchors=[...['Äußerer Doppeldraht','Äußerer Tripledraht'].flatMap((ring,k)=>[0,5,10,15].map(i=>({
+  label:ring+' zwischen '+sectors[i]+' und '+sectors[i+1],
+  board:ray(i,k?107:170)
+}))),{label:'Mitte des Bulls',board:[0,0]}];
+const calibrationOptions=byId('calibration-options'), anchorSelect=byId('anchor');
+anchors.forEach((anchor,i)=>anchorSelect.add(new Option((i+1)+'. '+anchor.label,i)));
+let frozen=null,fit=null,drag=null,uncertainty=0,landed=[];
+const zoom=byId('anchor-zoom'), zoomContext=zoom.getContext('2d');
 const pairingNotice=document.createElement('p');
 pairingNotice.setAttribute('role','status');
 pairingNotice.style.fontWeight='600';
@@ -27,7 +36,7 @@ function detectStatus(message){
 detectStatus('Treffererkennung wartet auf Kamera und leere Referenz.');
 let movingFrames=0, clearFrames=0, measuredPixels=[], pending=null, inverse=null;
 let localStream, peer, points=[], transform, marking=false;
-let empty, reference, previous, quiet=0, candidate, sightings=0, lastPoint;
+let empty, reference, previous, quiet=0, candidate, lastPoint;
 let lastTime=-1, cleared=true, manualEnd=false, removal=false;
 const status=message=>{if(byId('status').textContent!==message) byId('status').textContent=message;};
 
@@ -59,7 +68,8 @@ window.addEventListener('manual-advance',()=>{
 
 function resetVision() {
   points=[];transform=null;marking=false;empty=null;reference=null;previous=null;
-  lastPoint=null;candidate=null;sightings=0;lastTime=-1;measuredPixels=[];inverse=null;removal=false;movingFrames=0;clearFrames=0;
+  frozen=null;fit=null;drag=null;landed=[];uncertainty=0;calibrationOptions.hidden=true;
+  lastPoint=null;candidate=null;lastTime=-1;measuredPixels=[];inverse=null;removal=false;movingFrames=0;clearFrames=0;
   clearPending();
   detectStatus('Treffererkennung wartet auf Kamera und leere Referenz.');
 }
@@ -74,7 +84,7 @@ byId('local').onclick=async()=>{
     if(!navigator.mediaDevices?.getUserMedia) throw Error('Kamera benötigt HTTPS oder localhost.');
     const deviceId=byId('devices').value;
     if(localStream) localStream.getTracks().forEach(track=>track.stop());
-    const videoConfig={width:{ideal:1280},height:{ideal:720}};
+    const videoConfig={width:{ideal:1920},height:{ideal:1080}};
     if(deviceId) videoConfig.deviceId={exact:deviceId};
     else videoConfig.facingMode={ideal:'environment'};
     localStream=await navigator.mediaDevices.getUserMedia({video:videoConfig,audio:false});
@@ -215,37 +225,141 @@ remoteAction('copy',async()=>{
   }
 });
 
-byId('calibrate').onclick=()=>{
-  if(video.readyState<2){status('Starte zuerst die Kamera.');return;}
-  resetVision();
-  marking=true;
-  status('Tippe auf die Mitte der '+steps[0]+' am äußeren Draht des Doppelrings.');
-};
-canvas.onclick=event=>{
-  if(!marking || !raw.width) return;
+function canvasPoint(event){
   const rect=canvas.getBoundingClientRect();
   const scale=Math.min(rect.width/canvas.width,rect.height/canvas.height);
-  const x=(event.clientX-rect.left-(rect.width-canvas.width*scale)/2)/scale;
-  const y=(event.clientY-rect.top-(rect.height-canvas.height*scale)/2)/scale;
-  if(x<0 || y<0 || x>=canvas.width || y>=canvas.height)return;
-  points.push([x,y]);
-  if(points.length<4){status('Tippe am äußeren Doppeldraht auf '+steps[points.length]+'.');return;}
-  marking=false;
-  try {
-    transform=calibrate(points);
-    inverse=calibrate([[0,-170],[170,0],[0,170],[-170,0]],points);
-    measuredPixels=[];
-    for(let i=0;i<raw.width*raw.height;i++){
-      const [x,y]=transform(i%raw.width,Math.floor(i/raw.width));
-      if(Math.hypot(x,y)<=195)measuredPixels.push(i);
-    }
-    if(measuredPixels.length<raw.width*raw.height*.05 || measuredPixels.length>raw.width*raw.height*.9) throw Error('Scheibe anders einrahmen und erneut kalibrieren.');
-    status('Alle Darts entfernen und „Leere Scheibe erfassen“ drücken.');
-  } catch(error){resetVision();status(error.message);}
+  return [(event.clientX-rect.left-(rect.width-canvas.width*scale)/2)/scale,
+    (event.clientY-rect.top-(rect.height-canvas.height*scale)/2)/scale];
+}
+function previewPoint(x,y){
+  const scale=Math.min(raw.width,raw.height)*.38/170;
+  return [raw.width/2+x*scale,raw.height/2+y*scale];
+}
+function refreshCalibration(){
+  const indices=anchors.map((_,i)=>i).filter(i=>points[i]);
+  fit=null;
+  if(indices.length>=4){
+    try{fit=fitBoard(indices.map(i=>anchors[i].board),indices.map(i=>points[i]));}
+    catch{}
+  }
+  inverse=fit?.project||previewPoint;
+  byId('calibration-count').textContent=indices.length+' von '+anchors.length+' Punkten gesetzt'+
+    (fit && indices.length>4?' · Abweichung Ø '+fit.rms.toFixed(1)+' mm':'');
+  byId('save-calibration').disabled=indices.length!==anchors.length||!fit||Math.max(...fit.residuals)>5;
+  const note=byId('calibration-note');
+  note.textContent=indices.length===anchors.length && fit && Math.max(...fit.residuals)>5 ?
+    'Größte Abweichung bei Punkt '+(fit.residuals.indexOf(Math.max(...fit.residuals))+1)+'. Prüfe diesen Punkt und die übrigen Drahtkreuzungen.' :
+    'Markiere: '+anchors[Number(anchorSelect.value)].label+'.';
+  paintCalibration();
+}
+function paintCalibration(){
+  if(!frozen)return;
+  context.drawImage(frozen,0,0);
+  drawCalibration();
+  const selected=Number(anchorSelect.value);
+  const marker=(point,label,color)=>{
+    if(!point || !point.every(Number.isFinite))return;
+    context.strokeStyle=color;context.fillStyle=color;context.lineWidth=2;
+    context.beginPath();context.arc(...point,8,0,Math.PI*2);context.stroke();
+    context.fillRect(point[0]-1,point[1]-1,2,2);
+    context.font='bold 14px system-ui';context.fillText(label,point[0]+10,point[1]-8);
+  };
+  anchors.forEach((anchor,i)=>marker(points[i]||(fit||i===selected?inverse(...anchor.board):null),String(i+1),
+    i===selected?'#ffd55a':points[i]?'#8aefba':'#adc6c0'));
+  const focus=points[selected]||inverse(...anchors[selected].board);
+  if(!focus.every(Number.isFinite))return;
+  zoomContext.fillStyle='#0b1112';
+  zoomContext.fillRect(0,0,zoom.width,zoom.height);
+  zoomContext.imageSmoothingEnabled=false;
+  zoomContext.drawImage(frozen,focus[0]-zoom.width/12,focus[1]-zoom.height/12,zoom.width/6,zoom.height/6,0,0,zoom.width,zoom.height);
+  zoomContext.strokeStyle='#ffd55a';
+  zoomContext.beginPath();
+  zoomContext.moveTo(zoom.width/2-9,zoom.height/2);
+  zoomContext.lineTo(zoom.width/2+9,zoom.height/2);
+  zoomContext.moveTo(zoom.width/2,zoom.height/2-9);
+  zoomContext.lineTo(zoom.width/2,zoom.height/2+9);
+  zoomContext.stroke();
+
+}
+byId('calibrate').onclick=()=>{
+  if(video.readyState<2||!raw.width){status('Starte zuerst die Kamera.');return;}
+  resetVision();
+  marking=true;
+  frozen=document.createElement('canvas');
+  frozen.width=raw.width;frozen.height=raw.height;
+  frozen.getContext('2d').drawImage(video,0,0,raw.width,raw.height);
+  anchorSelect.value='0';
+  calibrationOptions.hidden=false;
+  status('Kamerabild angehalten. Setze die Punkte auf den Drahtkreuzungen.');
+  refreshCalibration();
+};
+anchorSelect.onchange=refreshCalibration;
+for(const [id,dx,dy] of [['nudge-left',-1,0],['nudge-up',0,-1],['nudge-down',0,1],['nudge-right',1,0]]){
+  byId(id).onclick=()=>{
+    if(!marking)return;
+    const i=Number(anchorSelect.value);
+    const [x,y]=points[i]||inverse(...anchors[i].board);
+    points[i]=[Math.min(raw.width,Math.max(0,x+dx)),Math.min(raw.height,Math.max(0,y+dy))];
+    refreshCalibration();
+  };
+}
+
+canvas.addEventListener('pointerdown',event=>{
+  if(!marking||drag)return;
+  const point=canvasPoint(event);
+  if(point[0]<0 || point[1]<0 || point[0]>raw.width || point[1]>raw.height)return;
+  const rect=canvas.getBoundingClientRect();
+  const tapRadius=22/Math.min(rect.width/canvas.width,rect.height/canvas.height);
+  let nearest=Number(anchorSelect.value);
+  let distance=tapRadius;
+  for(let i=0;i<points.length;i++){
+    if(!points[i])continue;
+    const d=Math.hypot(points[i][0]-point[0],points[i][1]-point[1]);
+    if(d<distance){nearest=i;distance=d;}
+  }
+  if(!points[Number(anchorSelect.value)])nearest=Number(anchorSelect.value);
+  drag={id:event.pointerId,index:nearest,newPoint:!points[nearest]};
+  canvas.setPointerCapture(event.pointerId);
+  points[nearest]=point;
+  anchorSelect.value=String(nearest);
+  refreshCalibration();
+});
+canvas.addEventListener('pointermove',event=>{
+  if(!drag||event.pointerId!==drag.id)return;
+  const [x,y]=canvasPoint(event);
+  points[drag.index]=[Math.min(raw.width,Math.max(0,x)),Math.min(raw.height,Math.max(0,y))];
+  refreshCalibration();
+});
+function endDrag(event){
+  if(!drag||event.pointerId!==drag.id)return;
+  if(drag.newPoint){
+    const unmarked=anchors.findIndex((_,i)=>!points[i]);
+    if(unmarked!==-1)anchorSelect.value=String(unmarked);
+  }
+  drag=null;
+  refreshCalibration();
+}
+canvas.addEventListener('pointerup',endDrag);
+canvas.addEventListener('pointercancel',endDrag);
+byId('save-calibration').onclick=()=>{
+  if(!fit||byId('save-calibration').disabled)return;
+  const mask=[];
+  for(let i=0;i<raw.width*raw.height;i++){
+    if(Math.hypot(...fit.map(i%raw.width,Math.floor(i/raw.width)))<=195)mask.push(i);
+  }
+  if(mask.length<raw.width*raw.height*.05 || mask.length>raw.width*raw.height*.9){
+    status('Die Scheibe nimmt zu wenig oder zu viel Bildfläche ein. Richte die Kamera neu aus.');
+    return;
+  }
+  transform=fit.map;inverse=fit.project;uncertainty=fit.rms;
+  measuredPixels=mask;
+  marking=false;frozen=null;calibrationOptions.hidden=true;
+  status('Kalibrierung gespeichert. Entferne alle Darts und tippe auf „Leere Scheibe erfassen“.');
+  frame();
 };
 byId('arm').onclick=()=>{
   if(!transform || !previous){status('Kalibriere zuerst die Scheibe.');return;}
-  empty=previous;reference=empty;quiet=0;cleared=true;manualEnd=false;removal=false;lastPoint=null;candidate=null;sightings=0;
+  empty=previous;reference=empty;landed=[];quiet=0;cleared=true;manualEnd=false;removal=false;lastPoint=null;candidate=null;
   status('Bereit. Nach jedem Wurf kurz warten.');
   movingFrames=0;clearFrames=0;clearPending();
   detectStatus('Erkennung aktiv. Leere Scheibe als Referenz gespeichert. Setze einen einzelnen Probepfeil ein.');
@@ -274,29 +388,35 @@ function observe(image,w,h) {
   quiet=still>Math.max(28,w*h*.00072)?0:quiet+1;
   movingFrames=quiet===0?movingFrames+1:0;
   if(movingFrames===10)detectStatus('Bild bewegt sich oder Licht schwankt. Die Erkennung wartet auf ein ruhiges Bild.');
-  if(quiet<(robust?3:2)){candidate=null;sightings=0;clearFrames=0;return;}
+  if(quiet<(robust?3:2)){candidate=null;clearFrames=0;return;}
   const fromEmpty=difference(image,empty,threshold);
   if(fromEmpty<=Math.max(5,Math.min(minPixels-2,w*h*.00007))){
     if(++clearFrames<4)return;
+    landed=[];
     if(!cleared && !manualEnd && !pending){
       if(Scoreboard.advance())detectStatus('Scheibe wieder frei. Spielerwechsel ausgeführt.');
     }
-    reference=empty;cleared=true;manualEnd=false;removal=false;candidate=null;sightings=0;
+    reference=empty;cleared=true;manualEnd=false;removal=false;candidate=null;
     return;
   }
   clearFrames=0;
   if(pending || manualEnd || removal || Scoreboard.locked()) return;
   const changed=new Uint8Array(w*h);
   const count=difference(image,reference,threshold,changed);
-  if(count<minPixels){candidate=null;sightings=0;return;}
+  if(count<minPixels){candidate=null;return;}
   if(count>w*h*.045){
     detectStatus('Große Bildänderung. Falls sich Kamera oder Licht bewegt haben, leere Scheibe neu erfassen.');
-    candidate=null;sightings=0;return;
+    candidate=null;return;
   }
   if(!cleared){
     let erased=0;
-    for(const i of measuredPixels)if(changed[i] && colorDistance(reference,empty,i)>=threshold+4 && colorDistance(image,empty,i)<threshold-4)erased++;
-    if(erased>Math.max(12,count*.38)){
+    for(const i of measuredPixels){
+      if(changed[i] && colorDistance(reference,empty,i)>=threshold+4 && colorDistance(image,empty,i)<threshold-4){
+        erased++;
+        changed[i]=0;
+      }
+    }
+    if(erased>Math.max(12,count*.67)){
       removal=true;
       detectStatus('Darts werden entfernt. Warte, bis die Scheibe leer ist.');
       return;
@@ -305,24 +425,36 @@ function observe(image,w,h) {
   const direction=byId('direction').value.split(',').map(Number);
   const settings={minPixels,minLength:high?8:11,ratio:high?2:2.6,alignment:.28,report:detectStatus};
   const point=tip(changed,w,h,threshold,direction,settings);
-  if(!point){candidate=null;sightings=0;return;}
-  const boardPoint=transform(...point);
+  if(!point){candidate=null;return;}
+  if(candidate && Math.hypot(candidate[0][0]-point[0],candidate[0][1]-point[1])<=5)candidate.push(point);
+  else candidate=[point];
+  if(candidate.length<(robust?4:3))return;
+  const median=axis=>candidate.map(p=>p[axis]).sort((a,b)=>a-b)[Math.floor(candidate.length/2)];
+  const stable=[median(0),median(1)];
+  const boardPoint=transform(...stable);
   const hit=score(...boardPoint);
   if(!hit[0] && Math.hypot(...boardPoint)>190){
     detectStatus('Spitze außerhalb der kalibrierten Scheibe. Prüfe Richtung und Kalibrierpunkte.');
+    candidate=null;
     return;
   }
-  if(candidate?.label===hit[1] && Math.hypot(candidate.point[0]-point[0],candidate.point[1]-point[1])<=5)sightings++;
-  else sightings=1;
-  candidate={point,label:hit[1]};
-  if(sightings<(robust?4:3))return;
+  const scatter=Math.max(...candidate.map(p=>{
+    const loc=transform(...p);
+    return Math.hypot(loc[0]-boardPoint[0],loc[1]-boardPoint[1]);
+  }));
+  const shifted=transform(stable[0]+1,stable[1]+1);
+  const pixelMargin=Math.hypot(shifted[0]-boardPoint[0],shifted[1]-boardPoint[1]);
+  const margin=Math.max(1.4,uncertainty*.85,pixelMargin+scatter);
+  const nearWire=wireDistance(...boardPoint)<=margin;
+  const nearDart=landed.some(old=>Math.hypot(old[0]-boardPoint[0],old[1]-boardPoint[1])<Math.max(4,margin*1.6));
   const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
-  if(byId('review').value==='confirm'){
+  if(byId('review').value==='confirm' || nearWire || nearDart){
     pending=label;
-    proposedLabel.textContent='Erkannt: '+label;
+    proposedLabel.textContent=(nearDart?'Darts sehr dicht · ':nearWire?'Nahe am Draht · ':'Erkannt: ')+label;
     proposal.hidden=false;
   }else if(!Scoreboard.add(label,'Kamera'))return;
-  reference=image;cleared=false;lastPoint=point;candidate=null;sightings=0;
+  landed.push(boardPoint);
+  reference=image;cleared=false;lastPoint=stable;candidate=null;
   detectStatus('Treffer erkannt: '+hit[1]+' ('+hit[0]+').');
 }
 function drawCalibration(){
@@ -339,11 +471,17 @@ function drawCalibration(){
     }
     context.stroke();
   }
+  for(let i=0;i<20;i++){
+    context.beginPath();
+    context.moveTo(...inverse(...ray(i,15.9)));
+    context.lineTo(...inverse(...ray(i,170)));
+    context.stroke();
+  }
 }
 function frame() {
-  if(video.readyState<2 || video.currentTime===lastTime || !video.videoWidth)return;
+  if(marking || video.readyState<2 || video.currentTime===lastTime || !video.videoWidth)return;
   lastTime=video.currentTime;
-  const scale=Math.min(1,768/Math.max(video.videoWidth,video.videoHeight));
+  const scale=Math.min(1,1080/Math.max(video.videoWidth,video.videoHeight));
   const w=Math.round(video.videoWidth*scale),h=Math.round(video.videoHeight*scale);
   if(raw.width!==w || raw.height!==h){
     if(transform){resetVision();status('Bildformat geändert. Kalibriere die Scheibe erneut.');}
@@ -358,12 +496,12 @@ function frame() {
   if(document.body.classList.contains('clean'))return;
   context.drawImage(raw,0,0);
   drawCalibration();
-  const dots=lastPoint?[...points,lastPoint]:points;
-  dots.forEach(([x,y],i)=>{
-    context.beginPath();context.arc(x,y,i===4?8:4,0,2*Math.PI);
-    context.strokeStyle=i===4?'#ffcf55':'#69e0aa';context.lineWidth=2;context.stroke();
-  });
+  if(lastPoint){
+    context.beginPath();context.arc(...lastPoint,8,0,2*Math.PI);
+    context.strokeStyle='#ffcf55';context.lineWidth=2;context.stroke();
+  }
 }
+
 let lastFrame=0;
 if('requestVideoFrameCallback' in video){
   const onVideoFrame=now=>{
