@@ -2,35 +2,85 @@
 <html lang="de">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dart Scorer</title>
-<link rel="stylesheet" href="style.css">
+<title>Dartcounter</title>
+<link rel="stylesheet" href="style.css?v=3">
 <main>
-<header><h1>Dart Scorer</h1><label>Spiel <select id="start"><option>501</option><option>301</option></select></label><button id="restart">Neues Spiel</button></header>
-<section class="scores" aria-label="Restpunkte"><article id="player0">Spieler 1<strong id="score0">501</strong></article><article id="player1">Spieler 2<strong id="score1">501</strong></article></section>
-<p id="turn" aria-live="polite"></p>
-<section class="controls">
-<select id="devices" aria-label="Kamera"><option value="">Rückkamera / Standard</option></select>
-<button id="local">Kamera starten</button>
-<details><summary>Andere Kamera verbinden</summary>
-<div class="remote">
-<p>Öffne diese Seite auf beiden Geräten im selben WLAN. Starte die Kamera auf dem Kameragerät.</p>
-<button id="offer">Empfangscode erzeugen</button><button id="answer">Code beantworten</button><button id="accept">Antwort übernehmen</button>
-<label>Empfangs- oder Antwortcode einfügen<textarea id="input" rows="2"></textarea></label>
-<label>Erzeugter Code<textarea id="output" rows="2" readonly></textarea></label><button id="copy">Code kopieren</button>
-<p>Im selben WLAN kann die Verbindung je nach Router und Browser blockiert sein.</p>
-</div></details>
+<header>
+  <h1>Dartcounter</h1>
+  <nav aria-label="Ansicht">
+    <button id="mode" type="button">Nur Spielstand</button>
+    <a id="open-display" href="?score=1" target="_blank" rel="noopener">Scorefenster öffnen</a>
+  </nav>
+</header>
+<section class="scoreboard" aria-label="Spielstand">
+  <p id="match"></p>
+  <div id="players" class="players"></div>
+  <div class="visit">
+    <div><h2 id="visit-label">Aufnahme</h2><div id="darts" class="dart-list"></div></div>
+    <div class="visit-total"><span>Punkte</span><strong id="visit-total">0</strong></div>
+  </div>
+  <p id="game-status" aria-live="polite"></p>
 </section>
-<video id="video" playsinline muted></video>
-<canvas id="board" aria-label="Kamerabild und Kalibrierung"></canvas>
-<p id="status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
-<section class="controls">
-<button id="calibrate">Scheibe kalibrieren</button><button id="arm">Leere Scheibe erfassen</button>
-<label>Spitze im Bild <select id="direction"><option value="0,-1">oberes Ende</option><option value="0,1">unteres Ende</option><option value="-1,0">linkes Ende</option><option value="1,0">rechtes Ende</option></select></label>
+<section class="entry" aria-label="Treffer korrigieren oder eingeben">
+  <form id="manual">
+    <label for="hit" id="hit-label">Dart eingeben</label>
+    <div class="input-row"><input id="hit" maxlength="12" placeholder="T20, D16, 20, Bull, 0" autocomplete="off" autocapitalize="characters" required><button id="submit-hit">Buchen</button></div>
+  </form>
+  <div class="actions">
+    <button id="cancel-edit" hidden>Korrektur abbrechen</button>
+    <button id="miss">Fehlwurf (0)</button>
+    <button id="undo">Rückgängig</button>
+    <button id="next">Aufnahme beenden</button>
+  </div>
+  <p id="entry-status" role="status"></p>
 </section>
-<section class="controls">
-<button id="miss">Fehlwurf (0)</button><button id="undo">Letzten Schritt rückgängig</button><button id="next">Aufnahme beenden</button>
-<form id="manual"><input id="hit" aria-label="Treffer manuell eingeben" placeholder="z. B. T20" maxlength="4" required><button>Treffer buchen</button></form>
-</section>
+<details id="stats-panel" open>
+  <summary>Statistiken</summary>
+  <div class="table-wrap"><table id="stats"></table></div>
+  <small>Checkoutquote pro Aufnahme mit möglichem Finish. 60+, 100+ und 140+ zählen jeweils alle Aufnahmen ab dem angegebenen Wert.</small>
+</details>
+<details id="history-panel">
+  <summary>Letzte Aufnahmen</summary>
+  <div id="history"></div>
+</details>
+<details id="settings-panel">
+  <summary>Spieleinstellungen</summary>
+  <form id="settings">
+    <label>Startpunkte<select id="start"><option>301</option><option selected>501</option><option>701</option></select></label>
+    <label>Spielernamen <small>(1–4, einer pro Zeile)</small><textarea id="names" rows="3" required>Spieler 1
+Spieler 2</textarea></label>
+    <label>Leg-Format<select id="format"><option value="first">First to</option><option value="best">Best of</option></select></label>
+    <label><span id="legs-label">Legs zum Satzgewinn</span><input type="number" id="legs" min="1" max="25" value="3" required></label>
+    <label>Sätze zum Matchgewinn<input type="number" id="sets" min="1" max="15" value="1" required></label>
+    <label>Einstieg<select id="in-rule"><option value="straight">Straight In</option><option value="double">Double In</option></select></label>
+    <label>Checkout<select id="out-rule"><option value="double">Double Out</option><option value="straight">Straight Out</option></select></label>
+    <button id="restart">Neues Match starten</button>
+  </form>
+</details>
+<details id="camera-panel" open>
+  <summary>Kamera und Kalibrierung</summary>
+  <section class="actions">
+    <select id="devices" aria-label="Kamera"><option value="">Rückkamera / Standard</option></select>
+    <button id="local">Kamera starten</button>
+  </section>
+  <details id="remote-panel"><summary>Andere Kamera verbinden</summary>
+    <p>Öffne diese Seite auf beiden Geräten im selben WLAN. Starte die Kamera auf dem Kameragerät.</p>
+    <div class="actions"><button id="offer">Empfangscode erzeugen</button><button id="answer">Code beantworten</button><button id="accept">Antwort übernehmen</button></div>
+    <label>Empfangs- oder Antwortcode einfügen<textarea id="input" rows="2"></textarea></label>
+    <label>Erzeugter Code<textarea id="output" rows="2" readonly></textarea></label><button id="copy">Code kopieren</button>
+  </details>
+  <video id="video" playsinline muted></video>
+  <canvas id="board" aria-label="Kamerabild und Kalibrierung"></canvas>
+  <p id="status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
+  <section class="actions">
+    <button id="calibrate">Scheibe kalibrieren</button><button id="arm">Leere Scheibe erfassen</button>
+    <label>Spitze im Bild <select id="direction"><option value="0,-1">oben</option><option value="0,1">unten</option><option value="-1,0">links</option><option value="1,0">rechts</option></select></label>
+    <label>Annahme <select id="review"><option value="auto">Automatisch</option><option value="confirm">Treffer bestätigen</option></select></label>
+  </section>
+</details>
 </main>
-<script src="vision.js"></script><script src="app.js"></script>
+<script defer src="vision.js?v=3"></script>
+<script defer src="game.js?v=3"></script>
+<script defer src="score.js?v=3"></script>
+<script defer src="camera.js?v=3"></script>
 </html>

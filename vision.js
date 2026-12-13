@@ -1,8 +1,7 @@
 (function (root) {
   const sectors = [20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
   // The four points are at outer double wire, in the order 20, 6, 3, 11.
-  function calibrate(points) {
-    const targets = [[0,-170],[170,0],[0,170],[-170,0]];
+  function calibrate(points,targets=[[0,-170],[170,0],[0,170],[-170,0]]) {
     const matrix = points.flatMap(([x,y], i) => {
       const [u,v] = targets[i];
       return [[x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v]];
@@ -57,9 +56,10 @@
     }
     return largest;
   }
-  function tip(change,width,height,threshold,direction) {
+  function tip(change,width,height,threshold,direction,{minPixels=22,minLength=12,ratio=3,alignment=.34,report=()=>{}}={}) {
     const points=region(change,width,height,threshold);
-    if(points.length<22 || points.length>width*height*.035) return null;
+    if(points.length<minPixels) {report('Die zusammenhängende Veränderung ist zu klein. Kamera näher an die Scheibe oder Empfindlichkeit erhöhen.');return null;}
+    if(points.length>width*height*.035) {report('Die Veränderung ist zu groß. Warte, bis nur der Dart im Bild bleibt.');return null;}
     let x=0,y=0;
     for(const p of points){x+=p%width;y+=Math.floor(p/width);}
     x/=points.length;y/=points.length;
@@ -69,18 +69,18 @@
       xx+=dx*dx;yy+=dy*dy;xy+=dx*dy;
     }
     const spread=Math.hypot(xx-yy,2*xy);
-    if((xx+yy+spread)<3*(xx+yy-spread)) return null;
+    if((xx+yy+spread)<ratio*(xx+yy-spread)) {report('Veränderung erkannt, aber keine längliche Dartform. Prüfe den Kamerawinkel.');return null;}
     const angle=Math.atan2(2*xy,xx-yy)/2;
     let ux=Math.cos(angle),uy=Math.sin(angle);
     const [dx,dy]=direction;
     if(ux*dx+uy*dy<0){ux=-ux;uy=-uy;}
-    if(Math.abs(ux*dx+uy*dy)<.34) return null;
+    if(Math.abs(ux*dx+uy*dy)<alignment) {report('Dartform erkannt. Prüfe die Einstellung „Spitze im Bild“.');return null;}
     let edge=-Infinity,tail=Infinity;
     for(const p of points) {
       const projection=(p%width-x)*ux+(Math.floor(p/width)-y)*uy;
       edge=Math.max(edge,projection);tail=Math.min(tail,projection);
     }
-    if(edge-tail<12) return null;
+    if(edge-tail<minLength) {report('Die Dartform erscheint zu kurz. Kamera näher oder schräger zur Scheibe ausrichten.');return null;}
     let sumX=0,sumY=0,count=0;
     for(const p of points) {
       const px=p%width,py=Math.floor(p/width);
