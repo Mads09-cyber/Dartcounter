@@ -93,13 +93,19 @@ function render(){
     config.sets===1?legFormat:legFormat+' pro Satz · First to '+config.sets+' Sätze'].filter(Boolean).join(' · ');
   byId('match').textContent=title+'  |  Leg '+(game.leg+1)+(config.sets>1?' · Satz '+(game.set+1):'');
   byId('players').replaceChildren(...config.names.map((name,i)=>{
-    const card=make('article',undefined,i===game.player?'player active':'player');
     const active=i===game.player && game.winner===null;
+    const card=make('article',undefined,active?'player active':'player');
+    if(readOnly){
+      card.append(make('h2',name),make('strong',game.rest[i]),make('span','Average '+number(stats[i].average),'meta'));
+      if(active)card.setAttribute('aria-current','true');
+      return card;
+    }
     const label=make('span',active?'Am Wurf':'','active-label');
     const legs=config.sets>1?game.legs[i]+' Legs · '+game.sets[i]+' Sätze':game.legs[i]+' Legs';
     card.append(make('h2',name),label,make('strong',game.rest[i]),make('span',legs+' · Ø '+number(stats[i].average),'meta'));
     return card;
   }));
+  if(readOnly)return;
   const shown=game.live || game.rows.at(-1);
   byId('visit-label').textContent=(game.live?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+(shown?config.names[shown.player]:'');
   const shownHits=shown?.hits||[];
@@ -217,6 +223,6 @@ byId('mode').onclick=()=>{
   const clean=document.body.classList.toggle('clean');
   byId('mode').textContent=clean?'Kamera und Einstellungen':'Nur Spielstand';
 };
-if(readOnly)document.body.classList.add('read-only');
+if(readOnly){document.body.classList.add('read-only');document.title='Dartcounter · Live-Score';}
 window.Scoreboard={get game(){return game;},get revision(){return revision;},locked,add,advance};
 settings();render();

@@ -80,15 +80,60 @@
     }
     return found.sort((a,b)=>b.length-a.length).slice(0,5);
   }
-  function tip(change,width,height,threshold,direction,options={}) {
-    const components=regions(change,width,height,threshold,options.minPixels??22);
-    for(const points of components){
-      const estimate=componentTip(points,width,direction,options);
-      if(estimate){
-        options.onComponent?.(points);
-        return estimate;
+  function findDart(change,width,height,threshold,direction,options={}) {
+    const minPixels=options.minPixels??22;
+    const minLength=options.minLength??12;
+    const novel=options.novel;
+    const tracks=options.tracks||[];
+    const components=regions(change,width,height,threshold,novel?4:minPixels);
+    const fits=components.map(pixels=>componentTip(pixels,width,direction,{...options,minLength:novel?5:minLength})).filter(Boolean);
+    let best=null, bestQuality=-Infinity;
+    for(const shape of fits){
+      const full=shape.pixels.length>=minPixels && shape.length>=minLength;
+      if(!novel && !full)continue;
+      if(novel && shape.frontWidth>Math.max(7,shape.length*.38))continue;
+      const continuation=full && novel ? fits.filter(part=>{
+        if(part===shape || part.width>Math.max(5,shape.frontWidth) || part.length>shape.length*.7)return false;
+        const [along,across]=positionAlong(part.point,shape);
+        const alignment=part.axis[0]*shape.axis[0]+part.axis[1]*shape.axis[1];
+        return along>=2 && along<=Math.min(24,shape.length*.7) && Math.abs(across)<=Math.max(3,shape.frontWidth*.55) && alignment>.65 &&
+          freshFront(part,novel,width);
+      }).sort((a,b)=>positionAlong(b.point,shape)[0]-positionAlong(a.point,shape)[0])[0] : null;
+      const combined=continuation?{...shape,...continuation,length:shape.length+positionAlong(continuation.point,shape)[0],
+        pixels:[...shape.pixels,...continuation.pixels]}:shape;
+      const narrowExtension=!full && novel && tracks.some(track=>{
+        const [along,across]=positionAlong(combined.point,track);
+        return along>=Math.max(4,combined.length*.5) && along<=22 &&
+          Math.abs(across)<=Math.max(6,track.frontWidth) &&
+          combined.axis[0]*track.axis[0]+combined.axis[1]*track.axis[1]>.8;
+      });
+      if(!full && !narrowExtension)continue;
+      if(novel && !freshFront(combined,novel,width))continue;
+      if(options.accept && !options.accept(combined))continue;
+      const quality=combined.length+Math.sqrt(combined.pixels.length)-combined.frontWidth*2;
+      if(quality>bestQuality){best=combined;bestQuality=quality;}
+    }
+    return best;
+  }
+  function positionAlong(point,shape){
+    const dx=point[0]-shape.point[0],dy=point[1]-shape.point[1];
+    const [ux,uy]=shape.axis;
+    return [dx*ux+dy*uy,-dx*uy+dy*ux];
+  }
+  function freshFront(shape,novel,width){
+    let front=0,fresh=0;
+    for(const i of shape.pixels){
+      const [along]=positionAlong([i%width,Math.floor(i/width)],shape);
+      if(along>=-Math.min(7,shape.length*.36)){
+        front++;
+        if(novel[i])fresh++;
       }
     }
+    return fresh>=Math.max(3,front*.34);
+  }
+  function tip(change,width,height,threshold,direction,options={}) {
+    const shape=findDart(change,width,height,threshold,direction,options);
+    if(shape){options.onComponent?.(shape.pixels);return shape.point;}
     options.report?.('Keine eindeutige neue Dartspitze sichtbar. Prüfe Kontrast, Winkel und Überdeckung.');
     return null;
   }
@@ -115,18 +160,23 @@
     }
     if(edge-tail<minLength) return null;
     const lateral=[];
+    let bodyLow=Infinity,bodyHigh=-Infinity;
     let front=-Infinity;
     for(const p of points){
       const dx=p%width-x,dy=Math.floor(p/width)-y;
       const along=dx*ux+dy*uy;
+      const across=-dx*uy+dy*ux;
+      bodyLow=Math.min(bodyLow,across);bodyHigh=Math.max(bodyHigh,across);
       if(along>=edge-Math.min(5,(edge-tail)*.19)){
-        lateral.push(-dx*uy+dy*ux);
+        lateral.push(across);
         front=Math.max(front,along);
       }
     }
     lateral.sort((a,b)=>a-b);
     const offset=lateral[Math.floor(lateral.length/2)];
-    return [x+front*ux-offset*uy,y+front*uy+offset*ux];
+    const q=fraction=>lateral[Math.floor((lateral.length-1)*fraction)];
+    return {point:[x+front*ux-offset*uy,y+front*uy+offset*ux],axis:[ux,uy],length:edge-tail,
+      frontWidth:q(.94)-q(.06)+1,width:bodyHigh-bodyLow+1,pixels:points};
   }
 
   function initial(start=501) {
@@ -145,7 +195,7 @@
   function next(game) {
     return game.won || !game.turn.length ? game : {...game,player:1-game.player,turn:[],bust:false};
   }
-  const api={calibrate,fitBoard,wireDistance,score,tip,initial,put,next};
+  const api={calibrate,fitBoard,wireDistance,score,tip,findDart,positionAlong,initial,put,next};
   if(typeof module!=='undefined') module.exports=api;
   else root.Darts=api;
 })(globalThis);

@@ -4,3 +4,11 @@
 #calibration-options{display:grid;gap:6px;margin-top:8px}#calibration-note{color:var(--accent)}#anchor{max-width:100%;font-size:.92rem}
 #anchor-zoom{width:216px;max-width:100%;height:auto;margin:0}
 .dart.needs-review{color:#ffdc81;border-color:#bc9348}#review-status{color:#ffdc81;margin-top:5px}.camera-readiness{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;color:var(--muted)}.camera-readiness span{flex:1;min-width:12rem}
+
+.read-only main{min-height:100svh;display:grid;align-content:center;max-width:1220px;padding:clamp(12px,4vw,48px)}
+.read-only header,.read-only #match,.read-only .visit,.read-only #game-status,.read-only #review-status,.read-only details{display:none}
+.read-only .players{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:clamp(8px,2vw,20px)}
+.read-only .player{padding:clamp(14px,4vw,42px);border-radius:16px;text-align:center}
+.read-only .player h2{font-size:clamp(1.05rem,3vw,2.1rem);color:var(--muted)}
+.read-only .player strong{font-size:clamp(2.6rem,min(13vw,18vh),11rem);line-height:1.04;margin:.13em 0}
+.read-only .meta{font-size:clamp(.85rem,2.4vw,1.4rem)}
