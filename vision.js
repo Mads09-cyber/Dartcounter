@@ -84,7 +84,10 @@
     const components=regions(change,width,height,threshold,options.minPixels??22);
     for(const points of components){
       const estimate=componentTip(points,width,direction,options);
-      if(estimate)return estimate;
+      if(estimate){
+        options.onComponent?.(points);
+        return estimate;
+      }
     }
     options.report?.('Keine eindeutige neue Dartspitze sichtbar. Prüfe Kontrast, Winkel und Überdeckung.');
     return null;

@@ -75,10 +75,12 @@ function renderEntry(){
   byId('cancel-edit').hidden=!target;
 }
 function chip(hit){
-  if(readOnly)return make('span',hit.label,'dart');
-  const button=make('button',hit.label,'dart');
+  const review=hit.source?.startsWith('Kamera · ');
+  const style=review?'dart needs-review':'dart';
+  if(readOnly)return make('span',hit.label,style);
+  const button=make('button',hit.label,style);
   button.type='button';
-  button.setAttribute('aria-label',hit.label+' korrigieren');
+  button.setAttribute('aria-label',hit.label+(review?', bitte prüfen':'')+' · korrigieren');
   button.title=hit.source || 'Treffer';
   button.onclick=()=>selectHit(hit);
   return button;
@@ -101,13 +103,14 @@ function render(){
   const shown=game.live || game.rows.at(-1);
   byId('visit-label').textContent=(game.live?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+(shown?config.names[shown.player]:'');
   const shownHits=shown?.hits||[];
+  byId('review-status').hidden=readOnly||!shownHits.some(hit=>hit.source?.startsWith('Kamera · '));
   byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>shownHits[i]?chip(shownHits[i]):make('span','–','dart empty')));
   byId('visit-total').textContent=shown?.points||0;
   let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';
   if(game.winner!==null) message=config.names[game.winner]+' gewinnt das Match.';
   else if(game.legWinner!==null) message=config.names[game.legWinner]+(game.setWinner!==null?' gewinnt den Satz.':' gewinnt das Leg.')+' Darts herausziehen oder weiter.';
   else if(game.bust) message='Bust · Aufnahme zählt 0. Darts herausziehen oder weiter.';
-  else if(game.hits.length===3)message='Aufnahme beendet. Darts herausziehen oder weiter.';
+  else if(game.hits.length===3)message='Drei Darts gebucht. Prüfen, dann herausziehen oder „Aufnahme beenden“ tippen.';
   else if(game.entered[game.player]){
     const route=DartGame.checkout(game.rest[game.player],3-game.hits.length,config.doubleOut);
     if(route.length) message+=' · Checkout '+route.join(' → ');

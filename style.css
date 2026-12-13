@@ -3,3 +3,4 @@
 
 #calibration-options{display:grid;gap:6px;margin-top:8px}#calibration-note{color:var(--accent)}#anchor{max-width:100%;font-size:.92rem}
 #anchor-zoom{width:216px;max-width:100%;height:auto;margin:0}
+.dart.needs-review{color:#ffdc81;border-color:#bc9348}#review-status{color:#ffdc81;margin-top:5px}.camera-readiness{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;color:var(--muted)}.camera-readiness span{flex:1;min-width:12rem}

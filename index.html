@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dartcounter</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <main>
 <header>
   <h1>Dartcounter</h1>
@@ -20,6 +20,7 @@
     <div class="visit-total"><span>Punkte</span><strong id="visit-total">0</strong></div>
   </div>
   <p id="game-status" aria-live="polite"></p>
+  <p id="review-status" hidden>Gelb markierte Darts kannst du nach der Aufnahme antippen und korrigieren.</p>
 </section>
 <section class="entry" aria-label="Treffer korrigieren oder eingeben">
   <form id="manual">
@@ -33,6 +34,11 @@
     <button id="next">Aufnahme beenden</button>
   </div>
   <p id="entry-status" role="status"></p>
+  <div class="actions camera-readiness">
+    <span id="camera-state" role="status"></span>
+    <button id="board-cleared" type="button" hidden>Scheibe ist leer</button>
+    <button id="recover-video" type="button" hidden>Livebild neu starten</button>
+  </div>
 </section>
 <details id="stats-panel" open>
   <summary>Statistiken</summary>
@@ -89,12 +95,11 @@ Spieler 2</textarea></label>
   <section class="actions">
     <button id="calibrate">Scheibe kalibrieren</button><button id="arm">Leere Scheibe erfassen</button>
     <label>Spitze im Bild <select id="direction"><option value="0,-1">oben</option><option value="0,1">unten</option><option value="-1,0">links</option><option value="1,0">rechts</option></select></label>
-    <label>Annahme <select id="review"><option value="auto">Automatisch</option><option value="confirm">Treffer bestätigen</option></select></label>
   </section>
 </details>
 </main>
-<script defer src="vision.js?v=4"></script>
-<script defer src="game.js?v=4"></script>
-<script defer src="score.js?v=4"></script>
-<script defer src="camera.js?v=4"></script>
+<script defer src="vision.js?v=5"></script>
+<script defer src="game.js?v=5"></script>
+<script defer src="score.js?v=5"></script>
+<script defer src="camera.js?v=5"></script>
 </html>

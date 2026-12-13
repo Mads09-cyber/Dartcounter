@@ -11,7 +11,7 @@ const anchors=[...['Äußerer Doppeldraht','Äußerer Tripledraht'].flatMap((rin
 }))),{label:'Mitte des Bulls',board:[0,0]}];
 const calibrationOptions=byId('calibration-options'), anchorSelect=byId('anchor');
 anchors.forEach((anchor,i)=>anchorSelect.add(new Option((i+1)+'. '+anchor.label,i)));
-let frozen=null,fit=null,drag=null,uncertainty=0,landed=[];
+let frozen=null,fit=null,drag=null,uncertainty=0;
 const zoom=byId('anchor-zoom'), zoomContext=zoom.getContext('2d');
 const pairingNotice=document.createElement('p');
 pairingNotice.setAttribute('role','status');
@@ -30,76 +30,133 @@ byId('direction').parentElement.after(sensitivityLabel);
 const detection=document.createElement('p');
 detection.setAttribute('role','status');
 byId('status').after(detection);
+const cameraState=byId('camera-state'), rearmButton=byId('board-cleared'), recoverButton=byId('recover-video');
 function detectStatus(message){
-  if(detection.textContent!==message) detection.textContent=message;
+  if(detection.textContent!==message)detection.textContent=message;
+  if(cameraState.textContent!==message)cameraState.textContent=message;
 }
 detectStatus('Treffererkennung wartet auf Kamera und leere Referenz.');
-let movingFrames=0, clearFrames=0, measuredPixels=[], pending=null, inverse=null;
+let movingFrames=0, clearFrames=0, measuredPixels=[], inverse=null;
 let localStream, peer, points=[], transform, marking=false;
 let empty, reference, previous, quiet=0, candidate, lastPoint;
-let lastTime=-1, cleared=true, manualEnd=false, removal=false;
-const status=message=>{if(byId('status').textContent!==message) byId('status').textContent=message;};
+let lastTime=-1, awaitingClear=false, rearmRequested=false, tracked=[];
+let recoveryChannel, outgoingSender, captureRequest=null, outgoingRecoveryAt=-Infinity;
+let lastFresh=0, lastRecovery=0, stalled=false;
+const status=message=>{if(byId('status').textContent!==message)byId('status').textContent=message;};
 
-const proposal=document.createElement('div');
-proposal.className='actions';
-proposal.hidden=true;
-const proposedLabel=document.createElement('strong');
-const acceptHit=document.createElement('button');
-acceptHit.textContent='Treffer bestätigen';
-const discardHit=document.createElement('button');
-discardHit.textContent='Verwerfen';
-proposal.append(proposedLabel,acceptHit,discardHit);
-byId('manual').before(proposal);
-function clearPending(){
-  pending=null;
-  proposal.hidden=true;
-}
-acceptHit.onclick=()=>{
-  if(pending && Scoreboard.add(pending,'Kamera'))clearPending();
-};
-discardHit.onclick=()=>{
-  clearPending();
-  detectStatus('Treffer verworfen. Du kannst den richtigen Dart im Eingabefeld buchen.');
-};
 window.addEventListener('manual-advance',()=>{
-  manualEnd=!cleared;
-  clearPending();
+  if(!empty)return;
+  awaitingClear=true;
+  clearFrames=0;
+  candidate=null;
+  detectStatus('Aufnahme beendet. Kamera wartet auf freie Scheibe.');
 });
+rearmButton.onclick=()=>{
+  if(!empty)return;
+  rearmRequested=true;
+  clearFrames=0;
+  candidate=null;
+  detectStatus('Leere Scheibe wird übernommen, sobald wieder ein ruhiges Livebild ankommt.');
+};
 
 function resetVision() {
   points=[];transform=null;marking=false;empty=null;reference=null;previous=null;
-  frozen=null;fit=null;drag=null;landed=[];uncertainty=0;calibrationOptions.hidden=true;
-  lastPoint=null;candidate=null;lastTime=-1;measuredPixels=[];inverse=null;removal=false;movingFrames=0;clearFrames=0;
-  clearPending();
+  frozen=null;fit=null;drag=null;uncertainty=0;calibrationOptions.hidden=true;
+  lastPoint=null;candidate=null;lastTime=-1;measuredPixels=[];inverse=null;movingFrames=0;clearFrames=0;
+  tracked=[];awaitingClear=false;rearmRequested=false;quiet=0;
+  rearmButton.hidden=true;
   detectStatus('Treffererkennung wartet auf Kamera und leere Referenz.');
 }
-async function show(stream) {
+async function show(stream,keepCalibration=false) {
+  if(!keepCalibration)resetVision();
+  lastTime=-1;
+  lastFresh=performance.now();
+  lastRecovery=0;
+  stalled=false;
+  recoverButton.hidden=true;
   video.srcObject=stream;
-  resetVision();
   await video.play();
-  status('Kamera bereit. Kalibriere die Scheibe.');
+  status(keepCalibration?'Kamera läuft wieder.':'Kamera bereit. Kalibriere die Scheibe.');
+}
+function acquireCamera(){
+  if(!navigator.mediaDevices?.getUserMedia)throw Error('Kamera benötigt HTTPS oder localhost.');
+  const deviceId=byId('devices').value;
+  const config={width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30}};
+  if(deviceId)config.deviceId={exact:deviceId};
+  else config.facingMode={ideal:'environment'};
+  return navigator.mediaDevices.getUserMedia({video:config,audio:false});
+}
+async function startCapture(keepCalibration=false) {
+  if(!captureRequest)captureRequest=(async()=>{
+    const old=localStream;
+    const sender=outgoingSender;
+    const stream=await acquireCamera();
+    const track=stream.getVideoTracks()[0];
+    try{
+      if(sender && sender===outgoingSender)await sender.replaceTrack(track);
+    }catch(error){
+      stream.getTracks().forEach(item=>item.stop());
+      throw error;
+    }
+    localStream=stream;
+    old?.getTracks().forEach(item=>item.stop());
+    await show(stream,keepCalibration);
+  })().finally(()=>{captureRequest=null;});
+  await captureRequest;
 }
 byId('local').onclick=async()=>{
-  try {
-    if(!navigator.mediaDevices?.getUserMedia) throw Error('Kamera benötigt HTTPS oder localhost.');
-    const deviceId=byId('devices').value;
-    if(localStream) localStream.getTracks().forEach(track=>track.stop());
-    const videoConfig={width:{ideal:1920},height:{ideal:1080}};
-    if(deviceId) videoConfig.deviceId={exact:deviceId};
-    else videoConfig.facingMode={ideal:'environment'};
-    localStream=await navigator.mediaDevices.getUserMedia({video:videoConfig,audio:false});
-    await show(localStream);
+  try{
+    await startCapture(Boolean(outgoingSender && video.srcObject===localStream));
     const devices=await navigator.mediaDevices.enumerateDevices();
     byId('devices').replaceChildren(new Option('Rückkamera / Standard',''));
     for(const device of devices.filter(device=>device.kind==='videoinput'))
       byId('devices').add(new Option(device.label || 'Kamera',device.deviceId));
     byId('devices').value=localStream.getVideoTracks()[0].getSettings().deviceId || '';
-  } catch(error){status(error.message);}
+  }catch(error){status(error.message);}
 };
+function installChannel(channel,connection){
+  if(channel.label!=='dartcounter-video')return;
+  recoveryChannel=channel;
+  channel.onmessage=event=>{
+    if(event.data!=='resume-video' || peer!==connection || !outgoingSender || document.hidden)return;
+    const now=performance.now();
+    if(now-outgoingRecoveryAt<6000)return;
+    outgoingRecoveryAt=now;
+    startCapture(true).then(()=>pairingStatus('Kameraübertragung neu gestartet.'))
+      .catch(error=>pairingStatus('Kamera neu starten: '+error.message));
+  };
+}
+async function recoverVideo(force){
+  const stream=video.srcObject;
+  if(!stream)return;
+  if(force && stream===localStream){await startCapture(true);return;}
+  if(force){
+    video.srcObject=null;
+    video.srcObject=stream;
+    lastTime=-1;
+  }
+  video.play().catch(()=>{});
+  if(recoveryChannel?.readyState==='open' && stream!==localStream && peer?.connectionState==='connected')
+    recoveryChannel.send('resume-video');
+}
+recoverButton.onclick=()=>{
+  detectStatus('Livebild wird wieder aufgenommen …');
+  lastRecovery=performance.now();
+  recoverVideo(true).catch(error=>detectStatus('Kamera konnte nicht neu starten: '+error.message));
+};
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden && video.srcObject){
+    video.play().catch(()=>{});
+    if(outgoingSender && localStream?.getVideoTracks()[0]?.readyState==='ended')
+      startCapture(true).catch(error=>pairingStatus(error.message));
+  }
+});
 function newPeer(temporaryCamera) {
   stopPairing();
   const connection=new RTCPeerConnection({iceServers:[]});
   peer=connection;
+  recoveryChannel=null;outgoingSender=null;
+  connection.ondatachannel=event=>installChannel(event.channel,connection);
   let timeout;
   function releaseCamera() {
     temporaryCamera?.getTracks().forEach(track=>track.stop());
@@ -109,6 +166,7 @@ function newPeer(temporaryCamera) {
     clearTimeout(timeout);
     releaseCamera();
     connection.close();
+    if(peer===connection){recoveryChannel=null;outgoingSender=null;}
   };
   connection.onconnectionstatechange=()=>{
     if(peer!==connection) return;
@@ -181,6 +239,7 @@ remoteAction('offer',async()=>{
   try {
     const connection=newPeer(temporaryCamera);
     connection.addTransceiver('video',{direction:'recvonly'});
+    installChannel(connection.createDataChannel('dartcounter-video'),connection);
     await output(connection,true);
     pairingStatus('Empfangscode auf dem Kameragerät einfügen.');
   } catch(error) {
@@ -197,7 +256,7 @@ remoteAction('answer',async()=>{
   const connection=newPeer();
   try {
     await connection.setRemoteDescription(offer);
-    connection.addTrack(track,localStream);
+    outgoingSender=connection.addTrack(track,localStream);
     await output(connection,false);
     pairingStatus('Antwortcode auf dem Anzeigegerät einfügen. Diese Seite offen lassen.');
   } catch(error) {
@@ -357,27 +416,59 @@ byId('save-calibration').onclick=()=>{
   status('Kalibrierung gespeichert. Entferne alle Darts und tippe auf „Leere Scheibe erfassen“.');
   frame();
 };
+function setReference(image){
+  empty=image;reference=image;tracked=[];awaitingClear=false;rearmRequested=false;
+  lastPoint=null;candidate=null;clearFrames=0;
+  rearmButton.hidden=false;
+}
 byId('arm').onclick=()=>{
   if(!transform || !previous){status('Kalibriere zuerst die Scheibe.');return;}
-  empty=previous;reference=empty;landed=[];quiet=0;cleared=true;manualEnd=false;removal=false;lastPoint=null;candidate=null;
-  status('Bereit. Nach jedem Wurf kurz warten.');
-  movingFrames=0;clearFrames=0;clearPending();
-  detectStatus('Erkennung aktiv. Leere Scheibe als Referenz gespeichert. Setze einen einzelnen Probepfeil ein.');
+  if(stalled){detectStatus('Das Bild steht. Starte zuerst das Livebild neu.');return;}
+  setReference(previous);
+  movingFrames=0;quiet=0;
+  status('Dart-Erkennung bereit.');
+  detectStatus('Kamera bereit. Du kannst werfen.');
 };
-function colorDistance(a,b,i){
+const unshifted=[0,0,0];
+function colorDistance(a,b,i,offset=unshifted){
   const k=i*4;
-  return Math.max(Math.abs(a[k]-b[k]),Math.abs(a[k+1]-b[k+1]),Math.abs(a[k+2]-b[k+2]));
+  return Math.max(Math.abs(a[k]-b[k]-offset[0]),Math.abs(a[k+1]-b[k+1]-offset[1]),Math.abs(a[k+2]-b[k+2]-offset[2]));
 }
-function difference(a,b,threshold,values){
+function brightnessOffset(image,baseline){
+  const offsets=[[],[],[]];
+  const stride=Math.max(1,Math.floor(measuredPixels.length/53));
+  for(let n=0;n<measuredPixels.length;n+=stride){
+    const k=measuredPixels[n]*4;
+    for(let c=0;c<3;c++)offsets[c].push(image[k+c]-baseline[k+c]);
+  }
+  return offsets.map(values=>Math.max(-45,Math.min(45,values.sort((a,b)=>a-b)[Math.floor(values.length/2)]||0)));
+}
+function difference(a,b,threshold,values,offset){
   let count=0;
   for(const i of measuredPixels){
-    const value=colorDistance(a,b,i);
+    const value=colorDistance(a,b,i,offset);
     if(value>=threshold){
       count++;
       if(values)values[i]=value;
     }
   }
   return count;
+}
+function sampleDart(component,image,boardPoint){
+  const pixels=[];
+  const stride=Math.max(1,Math.ceil(component.length/96));
+  for(let n=0;n<component.length;n+=stride){
+    const i=component[n];
+    const signal=colorDistance(image,empty,i);
+    if(signal>=9)pixels.push([i,signal]);
+  }
+  return {boardPoint,pixels};
+}
+function dartGone(dart,image,offset){
+  if(!dart.pixels.length)return false;
+  const restored=dart.pixels.filter(([i,signal])=>
+    colorDistance(image,empty,i,offset)<=Math.max(8,Math.min(25,signal*.44))).length;
+  return restored/dart.pixels.length>=.76;
 }
 function observe(image,w,h) {
   if(!empty || !previous)return;
@@ -387,43 +478,49 @@ function observe(image,w,h) {
   const still=difference(image,previous,22);
   quiet=still>Math.max(28,w*h*.00072)?0:quiet+1;
   movingFrames=quiet===0?movingFrames+1:0;
-  if(movingFrames===10)detectStatus('Bild bewegt sich oder Licht schwankt. Die Erkennung wartet auf ein ruhiges Bild.');
+  if(movingFrames===10)detectStatus('Bewegung im Bild. Warte, bis die Scheibe wieder ruhig ist.');
   if(quiet<(robust?3:2)){candidate=null;clearFrames=0;return;}
-  const fromEmpty=difference(image,empty,threshold);
-  if(fromEmpty<=Math.max(5,Math.min(minPixels-2,w*h*.00007))){
+  if(rearmRequested){
     if(++clearFrames<4)return;
-    landed=[];
-    if(!cleared && !manualEnd && !pending){
-      if(Scoreboard.advance())detectStatus('Scheibe wieder frei. Spielerwechsel ausgeführt.');
-    }
-    reference=empty;cleared=true;manualEnd=false;removal=false;candidate=null;
+    setReference(image);
+    detectStatus('Leere Scheibe übernommen. Kamera bereit.');
     return;
   }
-  clearFrames=0;
-  if(pending || manualEnd || removal || Scoreboard.locked()) return;
+  if(tracked.length || awaitingClear){
+    const offset=brightnessOffset(image,empty);
+    const fromEmpty=difference(image,empty,threshold,null,offset);
+    const gone=tracked.filter(dart=>dartGone(dart,image,offset)).length;
+    const almostEmpty=fromEmpty<=Math.max(6,Math.min(minPixels-3,measuredPixels.length*.00016));
+    const sampledClear=tracked.length>0 && gone===tracked.length && fromEmpty<=measuredPixels.length*.025;
+    if(almostEmpty || sampledClear){
+      if(++clearFrames<4)return;
+      const switched=!awaitingClear && Scoreboard.locked() && Scoreboard.advance();
+      setReference(image);
+      detectStatus(switched?'Spielerwechsel. Leere Scheibe erkannt – Kamera bereit.':'Leere Scheibe erkannt – Kamera bereit.');
+      return;
+    }
+    clearFrames=0;
+    if(awaitingClear || Scoreboard.locked() || gone>0){
+      detectStatus('Kamera wartet auf freie Scheibe. Falls sie leer ist, tippe auf „Scheibe ist leer“.');
+      return;
+    }
+  }
+  if(Scoreboard.locked())return;
   const changed=new Uint8Array(w*h);
-  const count=difference(image,reference,threshold,changed);
+  const count=difference(image,reference,threshold,changed,brightnessOffset(image,reference));
   if(count<minPixels){candidate=null;return;}
   if(count>w*h*.045){
     detectStatus('Große Bildänderung. Falls sich Kamera oder Licht bewegt haben, leere Scheibe neu erfassen.');
     candidate=null;return;
   }
-  if(!cleared){
-    let erased=0;
+  if(tracked.length){
     for(const i of measuredPixels){
-      if(changed[i] && colorDistance(reference,empty,i)>=threshold+4 && colorDistance(image,empty,i)<threshold-4){
-        erased++;
-        changed[i]=0;
-      }
-    }
-    if(erased>Math.max(12,count*.67)){
-      removal=true;
-      detectStatus('Darts werden entfernt. Warte, bis die Scheibe leer ist.');
-      return;
+      if(changed[i] && colorDistance(reference,empty,i)>=threshold+4 && colorDistance(image,empty,i)<threshold-4)changed[i]=0;
     }
   }
+  let component;
   const direction=byId('direction').value.split(',').map(Number);
-  const settings={minPixels,minLength:high?8:11,ratio:high?2:2.6,alignment:.28,report:detectStatus};
+  const settings={minPixels,minLength:high?8:11,ratio:high?2:2.6,alignment:.28,onComponent:pixels=>{component=pixels;},report:detectStatus};
   const point=tip(changed,w,h,threshold,direction,settings);
   if(!point){candidate=null;return;}
   if(candidate && Math.hypot(candidate[0][0]-point[0],candidate[0][1]-point[1])<=5)candidate.push(point);
@@ -446,17 +543,16 @@ function observe(image,w,h) {
   const pixelMargin=Math.hypot(shifted[0]-boardPoint[0],shifted[1]-boardPoint[1]);
   const margin=Math.max(1.4,uncertainty*.85,pixelMargin+scatter);
   const nearWire=wireDistance(...boardPoint)<=margin;
-  const nearDart=landed.some(old=>Math.hypot(old[0]-boardPoint[0],old[1]-boardPoint[1])<Math.max(4,margin*1.6));
+  const nearDart=tracked.some(old=>Math.hypot(old.boardPoint[0]-boardPoint[0],old.boardPoint[1]-boardPoint[1])<Math.max(4,margin*1.6));
   const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
-  if(byId('review').value==='confirm' || nearWire || nearDart){
-    pending=label;
-    proposedLabel.textContent=(nearDart?'Darts sehr dicht · ':nearWire?'Nahe am Draht · ':'Erkannt: ')+label;
-    proposal.hidden=false;
-  }else if(!Scoreboard.add(label,'Kamera'))return;
-  landed.push(boardPoint);
-  reference=image;cleared=false;lastPoint=stable;candidate=null;
-  detectStatus('Treffer erkannt: '+hit[1]+' ('+hit[0]+').');
+  const review=nearDart?'Darts sehr dicht':nearWire?'Nahe am Draht':'';
+  if(!Scoreboard.add(label,review?'Kamera · '+review:'Kamera'))return;
+  tracked.push(sampleDart(component,image,boardPoint));
+  reference=image;lastPoint=stable;candidate=null;
+  detectStatus(Scoreboard.locked()?'Aufnahme prüfen, dann Darts herausziehen oder „Aufnahme beenden“ tippen.':
+    'Treffer gebucht: '+label+(review?' · '+review:''));
 }
+
 function drawCalibration(){
   if(!inverse || empty)return;
   context.strokeStyle='rgba(114,255,190,.65)';
@@ -478,9 +574,17 @@ function drawCalibration(){
     context.stroke();
   }
 }
-function frame() {
-  if(marking || video.readyState<2 || video.currentTime===lastTime || !video.videoWidth)return;
+function frame(presented=false){
+  if(marking || video.readyState<2 || !video.videoWidth || (!presented && video.currentTime===lastTime))return;
   lastTime=video.currentTime;
+  lastFresh=performance.now();
+  if(stalled){
+    stalled=false;
+    lastRecovery=0;
+    recoverButton.hidden=true;
+    detectStatus(awaitingClear?'Livebild zurück. Kamera wartet auf freie Scheibe.':
+      empty?'Livebild zurück. Kamera bereit.':'Livebild zurück. Kalibriere die Scheibe.');
+  }
   const scale=Math.min(1,1080/Math.max(video.videoWidth,video.videoHeight));
   const w=Math.round(video.videoWidth*scale),h=Math.round(video.videoHeight*scale);
   if(raw.width!==w || raw.height!==h){
@@ -506,11 +610,25 @@ let lastFrame=0;
 if('requestVideoFrameCallback' in video){
   const onVideoFrame=now=>{
     video.requestVideoFrameCallback(onVideoFrame);
-    if(now-lastFrame>=58){lastFrame=now;frame();}
+    if(now-lastFrame>=58){lastFrame=now;frame(true);}
   };
   video.requestVideoFrameCallback(onVideoFrame);
 }
 setInterval(()=>{
   if(performance.now()-lastFrame>=130)frame();
 },65);
+setInterval(()=>{
+  if(!video.srcObject || marking || document.hidden || performance.now()-lastFresh<2500)return;
+  if(!stalled){
+    stalled=true;
+    candidate=null;quiet=0;clearFrames=0;previous=null;
+    recoverButton.hidden=false;
+    detectStatus('Standbild. Öffne den Kameratab auf dem Kameragerät.');
+  }
+  const now=performance.now();
+  if(!lastRecovery){
+    lastRecovery=now;
+    recoverVideo(false).catch(()=>{});
+  }
+},750);
 }
