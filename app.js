@@ -77,35 +77,71 @@ byId('local').onclick=async()=>{
     byId('devices').value=localStream.getVideoTracks()[0].getSettings().deviceId || '';
   } catch(error){status(error.message);}
 };
-function newPeer() {
-  peer?.close();
+function newPeer(temporaryCamera) {
+  stopPairing();
   const connection=new RTCPeerConnection({iceServers:[]});
   peer=connection;
+  let timeout;
+  function releaseCamera() {
+    temporaryCamera?.getTracks().forEach(track=>track.stop());
+    temporaryCamera=null;
+  }
+  stopPairing=()=>{
+    clearTimeout(timeout);
+    releaseCamera();
+    connection.close();
+  };
   connection.onconnectionstatechange=()=>{
-    if(peer===connection && ['disconnected','failed','connected'].includes(connection.connectionState))
-      status({connected:'Kameras verbunden.',disconnected:'Kameraverbindung unterbrochen.',failed:'Keine Direktverbindung. Prüfe das WLAN und erzeuge einen neuen Code.'}[connection.connectionState]);
+    if(peer!==connection) return;
+    if(connection.connectionState==='connected') {
+      clearTimeout(timeout);
+      releaseCamera();
+      status('Kameras verbunden.');
+    }
+    if(connection.connectionState==='disconnected') status('Kameraverbindung unterbrochen.');
+    if(connection.connectionState==='failed') {
+      stopPairing();
+      status('Die Geräte erreichen sich nicht. Prüfe, ob beide im selben WLAN sind und das WLAN Geräteverbindungen erlaubt.');
+    }
   };
   connection.ontrack=event=>{
     if(peer===connection) show(event.streams[0] || new MediaStream([event.track])).catch(error=>status(error.message));
   };
+  timeout=setTimeout(()=>{
+    if(peer===connection && connection.connectionState!=='connected'){
+      stopPairing();
+      status('Kopplung abgelaufen. Erzeuge auf dem Anzeigegerät einen neuen Empfangscode.');
+    }
+  },180000);
   return connection;
 }
+let stopPairing=()=>{};
 function description(type) {
-  const value=JSON.parse(byId('input').value);
-  if(value.type!==type || typeof value.sdp!=='string') throw Error('Bitte den vollständigen '+(type==='offer'?'Empfangscode':'Antwortcode')+' einfügen.');
+  const hint='Bitte den vollständigen '+(type==='offer'?'Empfangscode':'Antwortcode')+' einfügen.';
+  let value;
+  try { value=JSON.parse(byId('input').value); } catch { throw Error(hint); }
+  if(value?.type!==type || typeof value.sdp!=='string') throw Error(hint);
+  if(!/^a=candidate:/m.test(value.sdp)) throw Error('Dieser Code enthält keine Netzwerkadressen. Bitte App auf beiden Geräten neu laden und neue Codes erzeugen.');
   return value;
 }
 async function output(connection,offer) {
+  byId('output').value='';
+  status('Netzwerkadressen werden gesammelt …');
   await connection.setLocalDescription(offer?await connection.createOffer():await connection.createAnswer());
   if(connection.iceGatheringState!=='complete'){
     await new Promise(resolve=>{
       const finish=()=>{clearTimeout(timer);connection.removeEventListener('icegatheringstatechange',check);resolve();};
       const check=()=>{if(connection.iceGatheringState==='complete') finish();};
-      const timer=setTimeout(finish,5000);
+      const timer=setTimeout(finish,12000);
       connection.addEventListener('icegatheringstatechange',check);check();
     });
   }
-  if(peer===connection) byId('output').value=JSON.stringify(connection.localDescription);
+  if(peer!==connection || connection.signalingState==='closed') throw Error('Die Kopplung wurde unterbrochen. Bitte neu starten.');
+  if(!/^a=candidate:/m.test(connection.localDescription.sdp)) {
+    stopPairing();
+    throw Error('Der Browser liefert keine Netzwerkadressen. Öffne die App direkt in Safari oder Chrome und erlaube den Kamerazugriff.');
+  }
+  byId('output').value=JSON.stringify(connection.localDescription);
 }
 function remoteAction(id,action){
   byId(id).onclick=async()=>{
@@ -115,27 +151,59 @@ function remoteAction(id,action){
   };
 }
 remoteAction('offer',async()=>{
-  const connection=newPeer();
-  connection.addTransceiver('video',{direction:'recvonly'});
-  await output(connection,true);
-  status('Empfangscode auf dem Kameragerät einfügen.');
+  if(!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection)
+    throw Error('Öffne die HTTPS-Adresse direkt in Safari oder Chrome.');
+  byId('output').value='';
+  stopPairing();
+  status('Erlaube den Kamerazugriff für die lokale Kopplung.');
+  // A live capture allows WebKit to include local ICE addresses.
+  const temporaryCamera=localStream?.getVideoTracks().some(track=>track.readyState==='live') ?
+    null : await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+  try {
+    const connection=newPeer(temporaryCamera);
+    connection.addTransceiver('video',{direction:'recvonly'});
+    await output(connection,true);
+    status('Empfangscode auf dem Kameragerät einfügen.');
+  } catch(error) {
+    temporaryCamera?.getTracks().forEach(track=>track.stop());
+    stopPairing();
+    throw error;
+  }
 });
 remoteAction('answer',async()=>{
+  byId('output').value='';
   const track=localStream?.getVideoTracks()[0];
   if(track?.readyState!=='live') throw Error('Starte zuerst die Kamera auf diesem Gerät.');
   const offer=description('offer');
   const connection=newPeer();
-  await connection.setRemoteDescription(offer);
-  connection.addTrack(track,localStream);
-  await output(connection,false);
-  status('Antwortcode auf dem Anzeigegerät einfügen. Diese Seite offen lassen.');
+  try {
+    await connection.setRemoteDescription(offer);
+    connection.addTrack(track,localStream);
+    await output(connection,false);
+    status('Antwortcode auf dem Anzeigegerät einfügen. Diese Seite offen lassen.');
+  } catch(error) {
+    if(peer===connection) stopPairing();
+    throw error;
+  }
 });
 remoteAction('accept',async()=>{
   if(!peer || peer.signalingState!=='have-local-offer') throw Error('Erzeuge zuerst einen Empfangscode.');
   await peer.setRemoteDescription(description('answer'));
   status('Direktverbindung wird aufgebaut.');
 });
-remoteAction('copy',async()=>{await navigator.clipboard.writeText(byId('output').value);status('Code kopiert.');});
+remoteAction('copy',async()=>{
+  const field=byId('output');
+  if(!field.value) throw Error('Erzeuge zuerst einen Code.');
+  try {
+    await navigator.clipboard.writeText(field.value);
+    status('Code kopiert.');
+  } catch {
+    field.focus();
+    field.select();
+    field.setSelectionRange(0,field.value.length);
+    status('Code markiert. Wähle im Menü „Kopieren“.');
+  }
+});
 
 byId('calibrate').onclick=()=>{
   if(video.readyState<2){status('Starte zuerst die Kamera.');return;}
