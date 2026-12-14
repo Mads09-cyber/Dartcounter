@@ -77,7 +77,7 @@ function renderEntry(){
   byId('cancel-edit').hidden=!target;
 }
 function chip(hit){
-  const review=hit.source?.startsWith('Kamera · ');
+  const review=/^Kamera(?: [AB+]+)? · /.test(hit.source||'');
   const style=review?'dart needs-review':'dart';
   if(readOnly)return make('span',hit.label,style);
   const button=make('button',hit.label,style);
@@ -132,7 +132,7 @@ function render(){
   const shown=game.live || game.rows.at(-1);
   byId('visit-label').textContent=(game.live?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+(shown?config.names[shown.player]:'');
   const shownHits=shown?.hits||[];
-  byId('review-status').hidden=readOnly||!shownHits.some(hit=>hit.source?.startsWith('Kamera · '));
+  byId('review-status').hidden=readOnly||!shownHits.some(hit=>/^Kamera(?: [AB+]+)? · /.test(hit.source||''));
   byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>shownHits[i]?chip(shownHits[i]):make('span','–','dart empty')));
   byId('visit-total').textContent=shown?.points||0;
   let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';

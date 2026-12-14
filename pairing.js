@@ -1,0 +1,277 @@
+'use strict';
+if(!readOnly){
+const params=new URLSearchParams(location.search);
+const senderMode=params.get('camera')==='1';
+const saved=(key,fallback=null)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
+function store(key,value){localStorage.setItem(key,JSON.stringify(value));}
+function serviceUrl(value){
+  const url=new URL(value.trim());
+  if(url.protocol!=='https:' && !(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))
+    throw Error('Der Verbindungsdienst benötigt HTTPS.');
+  return url.origin+url.pathname.replace(/\/+$/,'');
+}
+async function request(base,route,data={},secret){
+  const abort=new AbortController();
+  const timeout=setTimeout(()=>abort.abort(),4800);
+  try{
+    const response=await fetch(base+route,{method:'POST',headers:{'Content-Type':'application/json',
+      ...(secret?{Authorization:'Bearer '+secret}:{})},body:JSON.stringify(data),signal:abort.signal});
+    const result=await response.json();
+    if(!response.ok)throw Object.assign(new Error(result.error||'Verbindung fehlgeschlagen.'),{status:response.status});
+    return result;
+  }finally{clearTimeout(timeout);}
+}
+function rtc(){
+  return new RTCPeerConnection({iceServers:[]});
+}
+async function gather(pc,description){
+  await pc.setLocalDescription(description);
+  if(pc.iceGatheringState==='complete')return pc.localDescription.sdp;
+  await new Promise(resolve=>{
+    const done=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve();};
+    const check=()=>{if(pc.iceGatheringState==='complete')done();};
+    const timer=setTimeout(done,2800);
+    pc.addEventListener('icegatheringstatechange',check);check();
+  });
+  return pc.localDescription?.sdp;
+}
+function currentUrl(camera,base,code){
+  const url=new URL(location.href);
+  url.hash='';
+  url.search='';
+  if(camera)url.searchParams.set('camera','1');
+  url.searchParams.set('service',base);
+  if(code)url.searchParams.set('code',code);
+  return url.href;
+}
+async function cameraTrack(){
+  if(!navigator.mediaDevices?.getUserMedia)throw Error('Kamera benötigt HTTPS.');
+  return navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:960},
+    height:{ideal:540},frameRate:{ideal:24,max:30}},audio:false});
+}
+function sender(){
+  document.body.classList.add('sender-mode');
+  byId('sender-screen').hidden=false;
+  const report=message=>{byId('sender-state').textContent=message;};
+  const key='crazyfrog-sender-v1';
+  let registration=saved(key), stream, pc, round, busy=false;
+  const instance=crypto.randomUUID();
+  const code=byId('sender-code'), base=byId('sender-service');
+  base.value=params.get('service')||registration?.base||'';
+  code.value=params.get('code')||'';
+  if(registration&&!code.value)report('Kamera '+registration.slot+' gespeichert. Tippe auf „Kamera starten“.');
+  async function poll(){
+    if(!registration||busy||!stream)return;
+    busy=true;
+    const linked=registration;
+    try{
+      const video=stream.getVideoTracks()[0];
+      const result=await request(linked.base,'/camera',{id:linked.id,instance,ready:video?.readyState==='live'&&!video.muted},linked.token);
+      if(linked!==registration)return;
+      if(!result.approved){report('Bestätige die Kamera auf dem Anzeigegerät.');return;}
+      if(!result.offer){
+        report('Kamera '+linked.slot+' gekoppelt · warte auf Anzeige.');
+        return;
+      }
+      if(round!==result.offer.round){
+        pc?.close();
+        const connection=rtc();
+        pc=connection;
+        connection.onconnectionstatechange=()=>{
+          if(pc!==connection)return;
+          if(connection.connectionState==='connected')report('Kamera '+linked.slot+' sendet live.');
+          if(connection.connectionState==='failed'||connection.connectionState==='disconnected')report('Kameraverbindung wird wiederhergestellt.');
+        };
+        await connection.setRemoteDescription({type:'offer',sdp:result.offer.sdp});
+        connection.addTrack(video,stream);
+        const sdp=await gather(connection,await connection.createAnswer());
+        if(linked!==registration||pc!==connection)return;
+        await request(linked.base,'/answer',{id:linked.id,round:result.offer.round,sdp},linked.token);
+        round=result.offer.round;
+        report(connection.connectionState==='connected'?'Kamera '+linked.slot+' sendet live.':'Kamera '+linked.slot+' wird verbunden.');
+      }else if(pc?.connectionState==='connected'){
+        report('Kamera '+linked.slot+' sendet live.');
+      }
+    }catch(error){if(linked===registration){
+      if(error.status===401){
+        registration=null;store(key,null);pc?.close();stream?.getTracks().forEach(track=>track.stop());stream=null;
+        report('Kopplung entfernt. Verwende einen neuen Code.');
+      }else report('Verbindungsdienst wird erneut kontaktiert.');
+    }}finally{busy=false;}
+  }
+  byId('sender-start').onclick=async()=>{
+    byId('sender-start').disabled=true;
+    try{
+      const address=serviceUrl(base.value);
+      if(code.value){
+        if(!/^\d{7}$/.test(code.value))throw Error('Gib den siebenstelligen Kopplungscode ein.');
+        const replacement=await request(address,'/join',{code:code.value});
+        registration={...replacement,base:address};store(key,registration);
+        pc?.close();round=null;
+        code.value='';
+        history.replaceState(null,'',currentUrl(true,address));
+      }
+      if(!registration||registration.base!==address)throw Error('Zum ersten Verbinden brauchst du einen Kopplungscode.');
+      if(!stream?.getVideoTracks().some(track=>track.readyState==='live'&&!track.muted)){
+        const previous=stream;
+        stream=await cameraTrack();
+        if(pc&&previous){
+          const outgoing=pc.getSenders().find(item=>item.track?.kind==='video');
+          if(outgoing)await outgoing.replaceTrack(stream.getVideoTracks()[0]);
+        }
+        previous?.getTracks().forEach(track=>track.stop());
+      }
+      const preview=byId('sender-preview');preview.srcObject=stream;await preview.play();
+      await poll();
+    }catch(error){report(error.message);}
+    finally{byId('sender-start').disabled=false;}
+  };
+  byId('sender-forget').onclick=()=>{
+    registration=null;store(key,null);pc?.close();pc=null;round=null;
+    stream?.getTracks().forEach(track=>track.stop());stream=null;byId('sender-preview').srcObject=null;
+    report('Kopplung auf diesem Handy entfernt.');
+  };
+  setInterval(poll,850);
+}
+function display(){
+  const key='crazyfrog-display-v1';
+  let owner=saved(key), burst=0, busy=false, actionBusy=false, slotState='', approval, temp;
+  const peers=new Map(), slots=byId('pairing-slots');
+  const message=byId('pairing-message'), address=byId('signal-url');
+  address.value=owner?.base||params.get('service')||'';
+  function tell(value){if(message.textContent!==value)message.textContent=value;}
+  function drop(slot){
+    const old=peers.get(slot);
+    if(!old)return;
+    peers.delete(slot);
+    old.pc.close();
+    window.DartCameras[slot].disconnect('paired-'+old.camera.id);
+  }
+  function relay(route,data){
+    if(!owner)throw Error('Zuerst die Adresse des Verbindungsdienstes speichern.');
+    return request(owner.base,route,data,owner.token);
+  }
+  function action(task){
+    return async()=>{
+      if(actionBusy)return;
+      actionBusy=true;
+      try{await task();slotState='';}
+      catch(error){tell(error.message);}
+      finally{actionBusy=false;}
+    };
+  }
+  byId('signal-save').onclick=action(async()=>{
+    const base=serviceUrl(address.value);
+    if(owner?.base===base){tell('Verbindungsdienst ist gespeichert.');return;}
+    const {token}=await request(base,'/create');
+    for(const slot of peers.keys())drop(slot);
+    owner={base,token};store(key,owner);tell('Verbindungsdienst gespeichert. Kamera hinzufügen.');
+  });
+  byId('pairing-help').onclick=action(async()=>{
+    temp?.getTracks().forEach(track=>track.stop());
+    const stream=await cameraTrack();
+    temp=stream;
+    setTimeout(()=>{if(temp===stream){stream.getTracks().forEach(track=>track.stop());temp=null;}},35000);
+    for(const slot of peers.keys())drop(slot);
+    tell('Kameraberechtigung für Safari aktiv. Die Handykameras werden neu verbunden.');
+  });
+  async function invite(slot){
+    const data=await relay('/invite',{slot});
+    const url=currentUrl(true,owner.base,data.code);
+    byId('pairing-invite').hidden=false;
+    byId('pairing-code').textContent='Kamera '+slot+' · Code '+data.code+' · 2 Minuten gültig';
+    byId('sender-link').href=url;
+    byId('copy-invite').onclick=action(async()=>{
+      await navigator.clipboard.writeText(url);
+      tell('Link kopiert. Öffne ihn auf dem Kamerahandy.');
+    });
+  }
+  function render(cameras){
+    const state=JSON.stringify(cameras.map(({id,slot,name,approved,ready})=>[id,slot,name,approved,ready]))+
+      String([...peers.values()].map(peer=>peer.pc.connectionState));
+    if(slotState===state)return;
+    slotState=state;
+    slots.replaceChildren();
+    function button(container,label,task){
+      const el=document.createElement('button');el.type='button';el.textContent=label;el.onclick=action(task);
+      container.append(el);
+    }
+    for(const slot of ['A','B']){
+      const group=document.createElement('section'), label=document.createElement('p');
+      const current=cameras.find(item=>item.slot===slot&&item.approved);
+      const pending=cameras.find(item=>item.slot===slot&&!item.approved);
+      const link=peers.get(slot);
+      label.textContent=current?current.name+' · '+(current.ready?(link?.pc.connectionState==='connected'?'verbunden':'verbindet'):'Handykamera starten'):'Kamera '+slot;
+      group.append(label);
+      button(group,current?'Kamera '+slot+' ersetzen':'Kamera '+slot+' hinzufügen',()=>invite(slot));
+      if(current){
+        button(group,'Umbenennen',async()=>{
+          const name=prompt('Kameraname',current.name);
+          if(name)await relay('/rename',{id:current.id,name});
+        });
+        button(group,'Entfernen',async()=>{
+          if(!confirm(current.name+' von dieser Anzeige trennen?'))return;
+          await relay('/remove',{id:current.id});
+          drop(slot);
+        });
+      }
+      if(pending)button(group,'Kamera '+slot+' bestätigen',async()=>{
+        await relay('/approve',{id:pending.id});
+        drop(slot);
+        byId('pairing-invite').hidden=true;
+        tell('Kamera '+slot+' bestätigt.');
+      });
+      slots.append(group);
+    }
+  }
+  async function connect(camera){
+    const old=peers.get(camera.slot);
+    if(old && old.camera.id===camera.id && old.camera.instance===camera.instance &&
+      (old.pc.connectionState==='connected'||Date.now()-old.since<12000)){
+      if(camera.answer?.round===old.round&&!old.pc.remoteDescription)
+        await old.pc.setRemoteDescription({type:'answer',sdp:camera.answer.sdp});
+      return;
+    }
+    if(old&&old.camera.id!==camera.id)drop(camera.slot);
+    else old?.pc.close();
+    const pc=rtc(), round=crypto.randomUUID();
+    const link={pc,round,camera,since:Date.now()};
+    peers.set(camera.slot,link);
+    pc.ontrack=event=>{
+      if(peers.get(camera.slot)!==link)return;
+      window.DartCameras[camera.slot].setStream(event.streams[0]||new MediaStream([event.track]),'paired-'+camera.id)
+        .catch(error=>tell(error.message));
+    };
+    pc.addTransceiver('video',{direction:'recvonly'});
+    const sdp=await gather(pc,await pc.createOffer());
+    if(peers.get(camera.slot)!==link)return;
+    if(!sdp?.includes('a=candidate:')){
+      tell('Keine Netzwerkadresse gefunden. Tippe bei Safari auf „Verbindungshilfe“.');
+      return;
+    }
+    await relay('/offer',{id:camera.id,instance:camera.instance,round,sdp});
+  }
+  async function poll(){
+    if(!owner||busy)return;
+    busy=true;
+    const displayOwner=owner;
+    try{
+      const {cameras}=await relay('/list');
+      if(owner!==displayOwner)return;
+      if(burst){burst=0;tell('Verbindungsdienst wieder erreichbar.');}
+      for(const slot of [...peers.keys()]){
+        if(!cameras.some(item=>item.approved&&item.slot===slot&&item.id===peers.get(slot)?.camera.id))drop(slot);
+      }
+      render(cameras);
+      const attempts=await Promise.allSettled(cameras.filter(camera=>camera.approved&&camera.ready).map(connect));
+      for(const attempt of attempts)if(attempt.status==='rejected'&&attempt.reason?.status!==409)tell(attempt.reason?.message||'Verbindung fehlgeschlagen.');
+    }catch(error){
+      if(++burst===2)tell('Verbindungsdienst vorübergehend nicht erreichbar. Erneuter Versuch läuft.');
+    }finally{busy=false;}
+  }
+  render([]);
+  setInterval(poll,850);
+  poll();
+}
+if(senderMode)sender();else display();
+}

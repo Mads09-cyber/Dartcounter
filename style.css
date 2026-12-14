@@ -200,3 +200,20 @@ summary{font-family:var(--display);font-weight:700;cursor:pointer}
 .no-motion *,.no-motion *::before,.no-motion *::after{animation-duration:.01ms!important;transition:none!important}
 #settings-status{grid-column:1/-1;color:var(--danger)}#settings-status:empty{display:none}
 #arena-preview{display:block;width:100%;max-height:48svh;object-fit:contain;background:#0b0f17;border-radius:7px}.clean #arena-camera,.clean #arena-camera-panel{display:none!important}
+
+#pairing-panel label{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+#pairing-slots>section{border:1px solid var(--line);border-radius:8px;padding:8px;flex:1;min-width:220px}
+#pairing-slots button{margin:4px 4px 0 0}
+#pairing-invite{margin:12px 0}
+.duo-previews{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+#camera-panel,#b-camera-panel{display:grid;gap:10px;align-content:start;grid-template-columns:minmax(0,1fr)}
+#b-board{display:block;width:100%;max-height:63svh;object-fit:contain;background:#0b0f17;border-radius:8px;margin-top:7px;touch-action:none}
+#b-calibration-options{display:grid;gap:6px;margin-top:9px}
+#b-anchor-zoom{width:216px;max-width:100%;height:auto}
+#b-anchor{max-width:100%;font-size:.9rem}
+.duo-video{position:fixed;left:0;top:0;width:1px;height:1px;opacity:.01;pointer-events:none}
+.sender-mode .shell{display:none}
+#sender-screen{max-width:660px;margin:20px auto}
+#sender-screen label{display:grid;gap:6px;margin:10px 0}
+#sender-preview{width:100%;max-height:56vh;object-fit:contain;background:#0d131e}
+@media(max-width:680px){.duo-previews{grid-template-columns:1fr}}
