@@ -131,6 +131,11 @@ function sender(){
     stream?.getTracks().forEach(track=>track.stop());stream=null;byId('sender-preview').srcObject=null;
     report('Kopplung auf diesem Handy entfernt.');
   };
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden&&registration&&stream&&!byId('sender-start').disabled){
+      byId('sender-start').click();
+    }
+  });
   setInterval(poll,850);
 }
 function display(){
@@ -224,6 +229,15 @@ function display(){
       slots.append(group);
     }
   }
+  window.addEventListener('camera-stalled',event=>{
+    const slot=event.detail;
+    const link=peers.get(slot);
+    if(!link)return;
+    link.pc.close();
+    peers.delete(slot);
+    window.DartCameras[slot].reconnecting();
+    poll();
+  });
   async function connect(camera){
     const old=peers.get(camera.slot);
     if(old && old.camera.id===camera.id && old.camera.instance===camera.instance &&

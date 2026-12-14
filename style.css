@@ -277,3 +277,17 @@ summary{font-family:var(--display);font-weight:700;cursor:pointer}
 @media(min-width:850px) and (orientation:landscape){
  .training-match:not(.clean):not(.read-only) .arena:not([hidden]){grid-template-columns:minmax(0,1fr) minmax(210px,.43fr)}
 }
+
+#check-dart {
+  background:#101720;
+  color:#fff;
+  border:1px solid #536274;
+  border-radius:20px;
+  padding:22px;
+  width:min(440px,92vw);
+  margin:auto;
+}
+#check-dart::backdrop {background:rgba(0,0,0,.7)}
+#check-dart form {margin:20px 0}
+#check-dart input {min-width:0}
+#check-error {color:#ffd88c}

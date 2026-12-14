@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#090d14">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body data-view="home">
 <div class="shell">
@@ -72,7 +72,7 @@
   <label id="shot-target-label" class="inline-label">Ziel für folgende Darts dieser Aufnahme (optional)<select id="shot-target"></select></label>
   <p id="entry-status" role="status"></p><p id="duo-state" class="muted"></p>
   <div class="actions camera-readiness">
-    <span id="camera-state" role="status"></span>
+    <span id="camera-state" role="status"></span><span id="secondary-status" role="status" hidden></span>
     <button id="board-cleared" type="button" hidden>Scheibe ist leer</button>
     <button id="recover-video" type="button" hidden>Livebild neu starten</button>
   </div>
@@ -250,17 +250,27 @@ Gast</textarea></label>
   <p id="sender-state" role="status"></p>
   <video id="sender-preview" playsinline muted></video>
 </section>
-<script defer src="vision.js?v=10"></script>
-<script defer src="football.js?v=10"></script>
-<script defer src="game.js?v=10"></script>
-<script defer src="training-board.js?v=10"></script>
-<script defer src="score.js?v=10"></script>
-<script defer src="fusion.js?v=10"></script>
-<script defer src="duo.js?v=10"></script>
-<script defer src="camera.js?v=10"></script>
-<script defer src="pairing.js?v=10"></script>
-<script defer src="stats-data.js?v=10"></script>
-<script defer src="stats-ui.js?v=10"></script>
-<script defer src="ui.js?v=10"></script>
+<script defer src="vision.js?v=11"></script>
+<script defer src="football.js?v=11"></script>
+<script defer src="game.js?v=11"></script>
+<script defer src="training-board.js?v=11"></script>
+<script defer src="score.js?v=11"></script>
+<script defer src="fusion.js?v=11"></script>
+<script defer src="duo.js?v=11"></script>
+<script defer src="camera.js?v=11"></script>
+<script defer src="pairing.js?v=11"></script>
+<script defer src="stats-data.js?v=11"></script>
+<script defer src="stats-ui.js?v=11"></script>
+<script defer src="ui.js?v=11"></script>
+<dialog id="check-dart" aria-labelledby="check-reason">
+  <h2 id="check-reason">Treffer prüfen</h2>
+  <div class="actions" id="check-choices"></div>
+  <form id="check-edit">
+    <label for="check-input">Anderes Feld oder 0 für Fehlwurf</label>
+    <div class="input-row"><input id="check-input" placeholder="z. B. D16" required maxlength="12"><button>Korrigieren</button></div>
+    <p id="check-error" role="alert"></p>
+  </form>
+  <button type="button" class="secondary" id="check-dismiss">Verwerfen</button>
+</dialog>
 </body>
 </html>

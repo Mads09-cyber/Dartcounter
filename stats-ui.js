@@ -79,7 +79,7 @@ if(!readOnly){
     const score=data.summarize(partitions.parts,partitions.legacy,controls.player.value);
     const total=partitions.visits.reduce((sum,visit)=>sum+visit.hits.length,0);
     content.append(metrics(['Geworfene Darts · alle Modi',total+score.archivedDarts],['3-Dart-Average · X01',fixed(score.average)],['First 9 · X01',fixed(score.firstNine)],
-      ['Checkout-Quote · X01',percent(score.checkout)],['Bestes Leg · Darts',score.bestLeg??'–'],['Höchster Checkout',score.bestOut||'–']));
+      ['Checkout-Quote pro Aufnahme · X01',percent(score.checkout)],['Bestes Leg · Darts',score.bestLeg??'–'],['Höchster Checkout',score.bestOut||'–']));
     const ranges=panel('Hohe Aufnahmen · X01');
     ranges.append(muted('Die Schwellen überschneiden sich. Eine 180 zählt auch zu 170+, 140+, 100+ und 60+.'),
       metrics(...Object.entries(score.breaks).map(([threshold,count])=>[threshold==='180'?'180 genau':threshold+' und mehr',count])));
@@ -235,6 +235,11 @@ if(!readOnly){
     }
     const {area,counts,measured}=drawBoard(hits,target,boardMode);
     card.append(toggle,muted(hits.length+' Würfe · '+measured+' mit Position · '+(counts.get('OUT')||0)+' gemessen außerhalb · '+(counts.get('0')||0)+' Fehlwürfe ohne genaue Lage'),area);
+    const detected=hits.filter(hit=>hit.detection?.origin==='camera');
+    if(detected.length){
+      const count=decision=>detected.filter(hit=>hit.detection.decision===decision).length;
+      card.append(muted('Kamerawürfe · '+count('automatic')+' automatisch · '+count('confirmed')+' bestätigt · '+count('corrected')+' korrigiert'));
+    }
     if(hits.length)card.append(table(['Feld','Treffer','Anteil'],[...counts].sort((a,b)=>b[1]-a[1]).map(([field,count])=>[data.fieldName(field),count,percent(count/hits.length)])));
     content.append(card);
     if(target)content.append(accuracyCard(hits,target));
@@ -327,7 +332,7 @@ if(!readOnly){
       result.finishing.slice(0,25).map(row=>[row.checkout,dateText(row.date),row.hits.length,row.hits.map(hit=>hit.label).join(', ')])));
     else finish.append(muted('Für diese Auswahl sind noch keine Finishes gespeichert.'));
     const trend=data.trends(selection.parts,timeUnit(Number(controls.range.value)),'','',selection.legacy,controls.player.value);
-    content.append(card,finish,chart(trend,'Checkout-Entwicklung',point=>point.checkout,percent));
+    content.append(card,finish,chart(trend,'Checkout-Quote pro Aufnahme',point=>point.checkout,percent));
   }
   function sessionDetails(item,visits){
     const card=panel(sessionTitle(item));
@@ -383,7 +388,7 @@ if(!readOnly){
     const trends=data.trends(selection.parts,unit,target,controls.dart.value,selection.legacy,controls.player.value);
     const lines=make('div',undefined,'stat-split');
     lines.append(chart(trends,'3-Dart-Average',point=>point.average,fixed),chart(trends,'First 9',point=>point.firstNine,fixed),
-      chart(trends,'Checkout-Quote',point=>point.checkout,percent),chart(trends,'Zieltrefferquote'+(target?' · '+data.fieldName(target):''),point=>point.aimRate,percent));
+      chart(trends,'Checkout-Quote pro Aufnahme',point=>point.checkout,percent),chart(trends,'Zieltrefferquote'+(target?' · '+data.fieldName(target):''),point=>point.aimRate,percent));
     content.append(lines);
     if(target){
       const comparison=panel('Zeiträume vergleichen · '+data.fieldName(target));

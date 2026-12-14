@@ -54,11 +54,11 @@ function documentedTarget(){
 function actionMeta(){
   return {at:new Date().toISOString(),target:documentedTarget()};
 }
-function add(label,source='manuell',position){
+function add(label,source='manuell',position,detection={origin:'manual'}){
   const hit=DartGame.parseHit(label);
   if(!hit){entryStatus('Gültig sind z. B. T20, D16, 20, 25, Bull oder 0.');return false;}
   if(locked()){entryStatus('Beende die Aufnahme oder tippe auf einen Dart, um ihn zu korrigieren.');return false;}
-  return commit([...actions,{type:'hit',key:DartGame.key(game),label:hit.label,source,id:crypto.randomUUID(),position,...actionMeta()}], '', 'hit');
+  return commit([...actions,{type:'hit',key:DartGame.key(game),label:hit.label,source,id:crypto.randomUUID(),position,detection,...actionMeta()}], '', 'hit');
 }
 function advance(){
   if(!game.hits.length || game.winner!==null)return false;
@@ -184,7 +184,7 @@ function render(){
     ['3-Dart-Average',s=>number(s.average)],['First 9',s=>number(s.firstNine)],
     ['Geworfene Darts',s=>s.darts],['Punkte gesamt',s=>s.points],
     ['Höchste Aufnahme',s=>s.high],['Höchstes Checkout',s=>s.bestOut||'–'],
-    ['Checkoutquote',s=>s.chances?number(100*s.finishes/s.chances)+' % ('+s.finishes+'/'+s.chances+')':'–'],
+    ['Checkoutquote pro Aufnahme',s=>s.chances?number(100*s.finishes/s.chances)+' % ('+s.finishes+'/'+s.chances+')':'–'],
     ['60+',s=>s.over60],['100+',s=>s.over100],['140+',s=>s.over140],['180er',s=>s.max],
     ['Busts',s=>s.busts],['Legs gewonnen',(_,i)=>game.totalLegs[i]],
     ['Sätze gewonnen',(_,i)=>game.sets[i]]
@@ -219,7 +219,7 @@ byId('manual').onsubmit=event=>{
   const field=byId('hit'), hit=DartGame.parseHit(field.value);
   if(!hit){entryStatus('Gültig sind z. B. T20, D16, 20, 25, Bull oder 0.');return;}
   if(selected){
-    const corrected=actions.map(action=>action.id===selected&&action.label!==hit.label?{...action,label:hit.label,source:'korrigiert',position:undefined}:action);
+    const corrected=actions.map(action=>action.id===selected&&action.label!==hit.label?{...action,label:hit.label,source:'korrigiert',position:undefined,detection:{...action.detection,origin:action.detection?.origin||'legacy',decision:'corrected',previous:action.label}}:action);
     if(!commit(corrected,'Treffer korrigiert. Punkte und Statistiken wurden neu berechnet.'))return;
     selected=null;
   }else if(!add(hit.label))return;
@@ -243,7 +243,7 @@ byId('next').onclick=()=>{
 byId('all-thrown').onclick=()=>{
   if(locked())return;
   const visit=DartGame.key(game);
-  const misses=Array.from({length:3-game.hits.length},()=>({type:'hit',key:visit,label:'0',source:'manuell',id:crypto.randomUUID(),...actionMeta()}));
+  const misses=Array.from({length:3-game.hits.length},()=>({type:'hit',key:visit,label:'0',source:'manuell',detection:{origin:'manual'},id:crypto.randomUUID(),...actionMeta()}));
   if(commit([...actions,...misses,{type:'end',key:visit,at:new Date().toISOString()}],'Offene Darts als Fehlwürfe gebucht.','end'))
     window.dispatchEvent(new Event('manual-advance'));
 };
