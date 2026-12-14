@@ -598,7 +598,7 @@ function observe(image,w,h) {
   const nearDart=tracked.some(old=>Math.hypot(old.boardPoint[0]-boardPoint[0],old.boardPoint[1]-boardPoint[1])<Math.max(4,margin*1.6));
   const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
   const review=nearDart?'Darts sehr dicht':nearWire?'Nahe am Draht':'';
-  hub.hit(id,{turn:shotTurn,start:onset,label,point:boardPoint,position:hit[0]?boardPoint:undefined,error:margin,review});
+  hub.hit(id,{turn:shotTurn,start:onset,label,point:boardPoint,position:boardPoint,error:margin,review});
   tracked.push(sampleDart(shape,image,boardPoint));
   motionWindow=0;
   reference=image;lastPoint=stable;candidate=null;

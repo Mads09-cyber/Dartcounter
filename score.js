@@ -30,6 +30,7 @@ function persist(){
 function commit(updated,message='',kind='change'){
   try {
     const result=DartGame.play(config,updated);
+    if(DartGame.key(game)!==DartGame.key(result))byId('shot-target').value='';
     undoStack.push(actions);
     actions=updated;game=result;revision++;
     entryStatus(message);
@@ -44,15 +45,23 @@ function commit(updated,message='',kind='change'){
 function locked(){
   return game.hits.length===3 || game.bust || game.legWinner!==null || game.winner!==null;
 }
+function documentedTarget(){
+  if(config.mode==='segment')return config.target;
+  const value=byId('shot-target').value;
+  return value?DartGame.parseHit(value)?.label:undefined;
+}
+function actionMeta(){
+  return {at:new Date().toISOString(),target:documentedTarget()};
+}
 function add(label,source='manuell',position){
   const hit=DartGame.parseHit(label);
   if(!hit){entryStatus('Gültig sind z. B. T20, D16, 20, 25, Bull oder 0.');return false;}
   if(locked()){entryStatus('Beende die Aufnahme oder tippe auf einen Dart, um ihn zu korrigieren.');return false;}
-  return commit([...actions,{type:'hit',key:DartGame.key(game),label:hit.label,source,id:crypto.randomUUID(),position}], '', 'hit');
+  return commit([...actions,{type:'hit',key:DartGame.key(game),label:hit.label,source,id:crypto.randomUUID(),position,...actionMeta()}], '', 'hit');
 }
 function advance(){
   if(!game.hits.length || game.winner!==null)return false;
-  return commit([...actions,{type:'end',key:DartGame.key(game)}],'','end');
+  return commit([...actions,{type:'end',key:DartGame.key(game),at:new Date().toISOString()}],'','end');
 }
 function make(tag,content,className){
   const element=document.createElement(tag);
@@ -93,16 +102,17 @@ function render(){
   const oldPlayer=byId('players').dataset.active;
   byId('players').dataset.active=String(game.player);
   const stats=DartGame.statistics(game);
+  const training=config.mode==='segment';
   const legFormat=config.format==='best' && config.names.length<=2?'Best of '+(config.legs*2-1)+' Legs':'First to '+config.legs+' Legs';
   const title=[config.start,config.doubleIn?'Double In':null,config.doubleOut?'Double Out':'Straight Out',
     config.sets===1?legFormat:legFormat+' pro Satz · First to '+config.sets+' Sätze'].filter(Boolean).join(' · ');
-  byId('match').textContent=title+'  |  Leg '+(game.leg+1)+(config.sets>1?' · Satz '+(game.set+1):'');
+  byId('match').textContent=training?'Segmenttraining · Ziel '+config.target:title+'  |  Leg '+(game.leg+1)+(config.sets>1?' · Satz '+(game.set+1):'');
   byId('players').replaceChildren(...config.names.map((name,i)=>{
     const active=i===game.player && game.winner===null;
     const card=make('article',undefined,active?'player active':'player');
     card.dataset.rest=String(game.rest[i]);
     if(readOnly){
-      card.append(make('h2',name),make('strong',game.rest[i]),make('span','Average '+number(stats[i].average),'meta'));
+      card.append(make('h2',name),make('strong',game.rest[i]),make('span',training?'Ziel '+config.target:'Average '+number(stats[i].average),'meta'));
       if(active)card.setAttribute('aria-current','true');
       return card;
     }
@@ -117,7 +127,7 @@ function render(){
     heading.append(avatar,identity);
     const rest=make('strong',game.rest[i],oldRest[i]!==undefined&&oldRest[i]!==String(game.rest[i])?'score-pop':'');
     const statsRow=make('div',undefined,'player-metrics');
-    const metrics=[['Average',number(stats[i].average)],['Legs',game.legs[i]]];
+    const metrics=training?[['Ziel',config.target],['Versuche',stats[i].darts]]:[['Average',number(stats[i].average)],['Legs',game.legs[i]]];
     if(config.sets>1)metrics.push(['Sätze',game.sets[i]]);
     for(const [name,value] of metrics){
       const metric=make('div');
@@ -135,17 +145,19 @@ function render(){
   byId('review-status').hidden=readOnly||!shownHits.some(hit=>/^Kamera(?: [AB+]+)? · /.test(hit.source||''));
   byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>shownHits[i]?chip(shownHits[i]):make('span','–','dart empty')));
   byId('visit-total').textContent=shown?.points||0;
+  byId('visit-unit').textContent=training?'Zieltreffer':'Punkte';
   let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';
-  if(game.winner!==null) message=config.names[game.winner]+' gewinnt das Match.';
+  if(game.winner!==null) message=training?'Training abgeschlossen.':config.names[game.winner]+' gewinnt das Match.';
   else if(game.legWinner!==null) message=config.names[game.legWinner]+(game.setWinner!==null?' gewinnt den Satz.':' gewinnt das Leg.')+' Darts herausziehen oder weiter.';
   else if(game.bust) message='Bust · Aufnahme zählt 0. Darts herausziehen oder weiter.';
   else if(game.hits.length===3)message='Drei Darts gebucht. Prüfen, dann herausziehen oder „Aufnahme beenden“ tippen.';
-  else if(game.entered[game.player]){
+  else if(!training && game.entered[game.player]){
     let route=[];
     for(let darts=1;darts<=3-game.hits.length&&!route.length;darts++)route=DartGame.checkout(game.rest[game.player],darts,config.doubleOut);
     if(route.length) message+=' · Checkout '+route.join(' → ');
   }
   byId('game-status').textContent=message;
+  byId('stats-panel').hidden=training;
   byId('stats').replaceChildren();
   const head=make('thead');
   const headings=make('tr');
@@ -170,7 +182,7 @@ function render(){
   byId('stats').append(head,body);
   const history=game.rows.slice(-12).reverse().map(visit=>{
     const row=make('div',undefined,'history-row');
-    row.append(make('span','Leg '+(visit.leg+1)+' · '+config.names[visit.player]),...visit.hits.map(chip),make('strong',visit.bust?'Bust':visit.points));
+    row.append(make('span',training?'Aufnahme':'Leg '+(visit.leg+1)+' · '+config.names[visit.player]),...visit.hits.map(chip),make('strong',visit.bust?'Bust':visit.points));
     return row;
   });
   byId('history').replaceChildren(...(history.length?history:[make('p','Noch keine abgeschlossene Aufnahme.')]));
@@ -178,6 +190,10 @@ function render(){
   byId('undo').disabled=!undoStack.length&&!actions.length;
   byId('next').disabled=!game.hits.length||game.winner!==null;
   byId('all-thrown').disabled=locked();
+  byId('shot-target-label').hidden=training;
+  byId('finish-training').hidden=!training||game.winner!==null||!actions.length;
+  byId('view-result-stats').hidden=game.winner===null;
+
   byId('next').textContent=game.legWinner!==null?'Nächstes Leg':'Aufnahme beenden';
   renderEntry();
 }
@@ -187,7 +203,7 @@ byId('manual').onsubmit=event=>{
   const field=byId('hit'), hit=DartGame.parseHit(field.value);
   if(!hit){entryStatus('Gültig sind z. B. T20, D16, 20, 25, Bull oder 0.');return;}
   if(selected){
-    const corrected=actions.map(action=>action.id===selected?{...action,label:hit.label,source:'korrigiert',position:undefined}:action);
+    const corrected=actions.map(action=>action.id===selected&&action.label!==hit.label?{...action,label:hit.label,source:'korrigiert',position:undefined}:action);
     if(!commit(corrected,'Treffer korrigiert. Punkte und Statistiken wurden neu berechnet.'))return;
     selected=null;
   }else if(!add(hit.label))return;
@@ -211,9 +227,33 @@ byId('next').onclick=()=>{
 byId('all-thrown').onclick=()=>{
   if(locked())return;
   const visit=DartGame.key(game);
-  const misses=Array.from({length:3-game.hits.length},()=>({type:'hit',key:visit,label:'0',source:'manuell',id:crypto.randomUUID()}));
-  if(commit([...actions,...misses,{type:'end',key:visit}],'Offene Darts als Fehlwürfe gebucht.','end'))
+  const misses=Array.from({length:3-game.hits.length},()=>({type:'hit',key:visit,label:'0',source:'manuell',id:crypto.randomUUID(),...actionMeta()}));
+  if(commit([...actions,...misses,{type:'end',key:visit,at:new Date().toISOString()}],'Offene Darts als Fehlwürfe gebucht.','end'))
     window.dispatchEvent(new Event('manual-advance'));
+};
+function focusResult(){
+  window.CrazyStats?.focusSession(actions.find(action=>action.type==='hit')?.id);
+}
+byId('view-result-stats').onclick=focusResult;
+byId('finish-training').onclick=()=>{
+  if(config.mode!=='segment'||game.winner!==null||!actions.length)return;
+  if(commit([...actions,{type:'finish',key:DartGame.key(game),at:new Date().toISOString()}],'','end')){
+    focusResult();
+    window.dispatchEvent(new CustomEvent('app-route',{detail:'stats'}));
+  }
+};
+byId('start-training').onclick=()=>{
+  const target=DartGame.parseHit(byId('training-target').value)?.label;
+  const name=byId('training-player').value.trim().slice(0,30);
+  if(!name||!target||target==='0'){byId('training-status').textContent='Spieler und Zielfeld angeben.';return;}
+  if(actions.length&&game.winner===null&&!confirm('Die laufende Partie wird durch das Training ersetzt. Fortfahren?'))return;
+  config={...defaultConfig,names:[name],mode:'segment',target};
+  actions=[];undoStack=[];selected=null;revision++;game=DartGame.play(config,actions);
+  byId('training-status').textContent='';
+  byId('hit').value='';
+  persist();render();publish('start');
+  window.dispatchEvent(new Event('manual-advance'));
+  window.dispatchEvent(new CustomEvent('app-route',{detail:'match'}));
 };
 function renderFormat(){
   const best=byId('format').value==='best';
@@ -252,7 +292,7 @@ byId('settings').onsubmit=event=>{
   const format=byId('format').value, count=Number(byId('legs').value);
   config={names,start:Number(byId('start').value),format,legs:format==='best'?(count+1)/2:count,sets:Number(byId('sets').value),
     doubleIn:byId('in-rule').value==='double',doubleOut:byId('out-rule').value==='double'};
-  actions=[];undoStack=[];selected=null;byId('hit').value='';game=DartGame.play(config,actions);revision++;
+  actions=[];undoStack=[];selected=null;byId('hit').value='';byId('shot-target').value='';game=DartGame.play(config,actions);revision++;
   entryStatus('Neues Match gestartet.');
   persist();render();publish('start');
   window.dispatchEvent(new Event('manual-advance'));

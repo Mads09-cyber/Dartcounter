@@ -12,7 +12,7 @@
 
   function fresh(config) {
     const count=config.names.length;
-    return {config,leg:0,set:0,turn:0,player:0,rest:Array(count).fill(config.start),
+    return {config,leg:0,set:0,turn:0,player:0,rest:Array(count).fill(config.mode==='segment'?0:config.start),
       entered:Array(count).fill(!config.doubleIn),legs:Array(count).fill(0),
       totalLegs:Array(count).fill(0),sets:Array(count).fill(0),
       hits:[],rows:[],winner:null,legWinner:null,setWinner:null,bust:false};
@@ -22,7 +22,28 @@
     return [game.leg,game.turn,game.player].join('/');
   }
 
+  function train(config,actions) {
+    const g=fresh(config);
+    function close(){
+      if(g.hits.length)g.rows.push({leg:0,player:0,hits:g.hits,points:g.hits.filter(hit=>hit.credit).length});
+      g.hits=[];g.turn++;
+    }
+    for(const action of actions){
+      if(g.winner!==null||action.key!==key(g))throw Error('Diese Korrektur würde den Trainingsablauf ändern.');
+      if(action.type==='finish'){close();g.winner=0;continue;}
+      if(action.type==='end'){close();continue;}
+      const hit=parseHit(action.label);
+      if(!hit||g.hits.length>=3)throw Error('Diese Trainingsaufnahme ist beendet.');
+      const credit=Number(hit.label===config.target);
+      g.rest[0]+=credit;
+      g.hits.push({...hit,id:action.id,credit,source:action.source});
+    }
+    g.live=g.hits.length?{leg:0,player:0,hits:g.hits,points:g.hits.filter(hit=>hit.credit).length}:null;
+    return g;
+  }
+
   function play(config,actions) {
+    if(config.mode==='segment')return train(config,actions);
     const g=fresh(config);
     let atStart=config.start, wasEntered=!config.doubleIn, earned=0;
 
@@ -98,6 +119,7 @@
       stat.points+=visit.points;
       stat.firstDarts+=first.length;
       if(!visit.bust) stat.firstPoints+=first.reduce((sum,hit)=>sum+hit.credit,0);
+      if(game.config.mode==='segment')continue;
       stat.high=Math.max(stat.high,visit.points);
       stat.bestOut=Math.max(stat.bestOut,visit.checkout);
       if(visit.checkout)stat.finishes++;

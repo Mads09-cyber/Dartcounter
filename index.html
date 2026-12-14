@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#090d14">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body data-view="home">
 <div class="shell">
@@ -31,7 +31,7 @@
     </div>
     <div class="hero-avatar"><img src="frog-mark.png" width="56" height="56" alt=""><span>CRAZYFROG</span></div>
   </div>
-  <div class="section-heading"><h2>Spielmodus</h2><a href="#setup" data-route="setup">Match konfigurieren <span aria-hidden="true">↗</span></a></div>
+  <div class="section-heading"><h2>Spielmodus</h2><a href="#setup" data-route="setup" id="open-training">Segmenttraining <span aria-hidden="true">↗</span></a></div>
   <div class="modes">
     <button class="mode-tile mode-301" data-preset="301"><span class="mode-title">301</span><span class="mode-caption">Kurzes Match</span><span class="mode-arrow" aria-hidden="true">↗</span></button>
     <button class="mode-tile mode-501" data-preset="501"><span class="mode-title">501</span><span class="mode-caption">Klassisches X01</span><span class="mode-arrow" aria-hidden="true">↗</span></button>
@@ -46,7 +46,7 @@
   <div id="players" class="players"></div>
   <div class="visit"><div id="visit-flash" aria-live="polite" hidden></div>
     <div><h2 id="visit-label">Aufnahme</h2><div id="darts" class="dart-list"></div></div>
-    <div class="visit-total"><span>Punkte</span><strong id="visit-total">0</strong></div>
+    <div class="visit-total"><span id="visit-unit">Punkte</span><strong id="visit-total">0</strong></div>
   </div>
   <p id="game-status" aria-live="polite"></p>
   <p id="review-status" hidden>Gelb markierte Darts kannst du nach der Aufnahme antippen und korrigieren.</p>
@@ -62,7 +62,10 @@
     <button id="undo">Rückgängig</button>
     <button id="next">Aufnahme beenden</button>
     <button id="all-thrown" type="button">Alle drei geworfen</button>
+    <button id="finish-training" type="button" hidden>Training abschließen</button>
+    <a class="button secondary" href="#stats" data-route="stats" id="view-result-stats" hidden>Statistik ansehen</a>
   </div>
+  <label id="shot-target-label" class="inline-label">Ziel für folgende Darts dieser Aufnahme (optional)<select id="shot-target"></select></label>
   <p id="entry-status" role="status"></p><p id="duo-state" class="muted"></p>
   <div class="actions camera-readiness">
     <span id="camera-state" role="status"></span>
@@ -74,26 +77,33 @@
   <div class="screen-heading"><h2>Kamerabild</h2><a class="button secondary" href="#camera" data-route="camera">Kamera einrichten</a></div>
   <canvas id="arena-preview" width="640" height="360" aria-label="Kameravorschau beim Match"></canvas>
 </aside>
+<details id="stats-panel" class="panel"><summary>Live-Matchstatistik</summary><div class="table-wrap"><table id="stats"></table></div></details>
+<details id="history-panel" class="panel"><summary>Letzte Aufnahmen bearbeiten</summary><div id="history"></div></details>
 </section>
 <section class="view analysis-view" data-screen="stats" aria-labelledby="stats-title" hidden>
-  <div class="screen-heading"><h1 id="stats-title">Statistik</h1><label class="inline-label">Spieler<select id="stats-player"></select></label></div>
-  <div id="stats-highlights" class="metrics"></div>
-  <div class="analysis-grid">
-    <section class="panel"><h2>Average-Verlauf</h2><p class="muted chart-caption">3-Dart-Average pro abgeschlossener Aufnahme</p><div id="average-chart"></div></section>
-    <section class="panel"><h2>Trefferbild</h2><p class="muted chart-caption">Gespeicherte Kamerapositionen im aktuellen Match</p><div id="hit-chart"></div></section>
-  </div>
-  <div id="field-breakdown" class="panel"></div>
-<details id="stats-panel" class="panel" open>
-  <summary>Statistiken</summary>
-  <div class="table-wrap"><table id="stats"></table></div>
-  <small>Checkoutquote pro Aufnahme mit möglichem Finish. 60+, 100+ und 140+ zählen jeweils alle Aufnahmen ab dem angegebenen Wert.</small>
-</details>
-<details id="history-panel" class="panel">
-  <summary>Letzte Aufnahmen</summary>
-  <div id="history"></div>
-</details>
-
-  <section class="panel"><h2>Abgeschlossene Matches</h2><div id="archive-matches" class="result-list"></div></section>
+  <div class="screen-heading"><h1 id="stats-title">Statistik</h1></div>
+  <section class="panel" aria-label="Statistikfilter">
+    <div id="stat-filters" class="stat-filters">
+      <label>Spieler<select id="stat-player"></select></label>
+      <label>Modus<select id="stat-mode"></select></label>
+      <label>Zeitraum<select id="stat-range"><option value="">Gesamter Zeitraum</option><option value="7">Letzte 7 Tage</option><option value="30">Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option><option value="365">Letzte 365 Tage</option></select></label>
+      <label>Match oder Training<select id="stat-session"></select></label>
+      <label>Abgeschlossene Legs<select id="stat-legs"><option value="">Alle Aufnahmen</option><option value="20">Letzte 20 Legs</option><option value="50">Letzte 50 Legs</option><option value="100">Letzte 100 Legs</option></select></label>
+    </div>
+    <p id="stat-sample" class="muted" role="status"></p>
+  </section>
+  <nav id="stat-tabs" aria-label="Statistikbereiche">
+    <button type="button" data-stat-tab="overview">Übersicht</button>
+    <button type="button" data-stat-tab="board">Trefferbild</button>
+    <button type="button" data-stat-tab="accuracy">Genauigkeit</button>
+    <button type="button" data-stat-tab="checkout">Checkouts</button>
+    <button type="button" data-stat-tab="history">Verlauf</button>
+  </nav>
+  <section class="panel mini-filters" id="stat-shot-controls">
+    <label id="stat-target-label">Dokumentiertes Zielfeld<select id="stat-target"></select></label>
+    <label>Dartposition<select id="stat-dart"><option value="">Alle Darts</option><option>1</option><option>2</option><option>3</option></select></label>
+  </section>
+  <div id="stat-content"></div>
 </section>
 <section class="view profile-view" data-screen="profile" aria-labelledby="profile-title" hidden>
   <div class="screen-heading"><h1 id="profile-title">Spielerprofil</h1></div>
@@ -118,6 +128,12 @@ Spieler 2</textarea></label>
     <p id="settings-status" role="status"></p>
   </form>
 </section>
+  <section class="panel motion-panel">
+    <h2>Segmenttraining</h2>
+    <div class="stat-filters"><label>Spieler<input id="training-player" value="Crazyfrog" maxlength="30"></label><label>Zielfeld<select id="training-target"></select></label></div>
+    <button id="start-training" type="button">Segmenttraining starten</button>
+    <p id="training-status" role="status"></p>
+  </section>
   <section class="panel motion-panel"><h2>Anzeige</h2><label class="toggle"><input id="motion" type="checkbox" checked> Treffer- und Matchanimationen</label><p class="muted">Die Einstellung für reduzierte Bewegung deines Geräts wird berücksichtigt.</p></section>
 </section>
 <section class="view camera-view" data-screen="camera" aria-labelledby="camera-title" hidden>
@@ -212,13 +228,15 @@ Spieler 2</textarea></label>
   <p id="sender-state" role="status"></p>
   <video id="sender-preview" playsinline muted></video>
 </section>
-<script defer src="vision.js?v=8"></script>
-<script defer src="game.js?v=8"></script>
-<script defer src="score.js?v=8"></script>
-<script defer src="fusion.js?v=8"></script>
-<script defer src="duo.js?v=8"></script>
-<script defer src="camera.js?v=8"></script>
-<script defer src="pairing.js?v=8"></script>
-<script defer src="ui.js?v=8"></script>
+<script defer src="vision.js?v=9"></script>
+<script defer src="game.js?v=9"></script>
+<script defer src="score.js?v=9"></script>
+<script defer src="fusion.js?v=9"></script>
+<script defer src="duo.js?v=9"></script>
+<script defer src="camera.js?v=9"></script>
+<script defer src="pairing.js?v=9"></script>
+<script defer src="stats-data.js?v=9"></script>
+<script defer src="stats-ui.js?v=9"></script>
+<script defer src="ui.js?v=9"></script>
 </body>
 </html>
