@@ -31,7 +31,8 @@ const detection=document.createElement('p');
 detection.setAttribute('role','status');
 byId('status').after(detection);
 const cameraState=byId('camera-state'), rearmButton=byId('board-cleared'), recoverButton=byId('recover-video');
-function detectStatus(message){
+function detectStatus(message,state='idle'){
+  if(cameraState.dataset.state!==state)cameraState.dataset.state=state;
   if(detection.textContent!==message)detection.textContent=message;
   if(cameraState.textContent!==message)cameraState.textContent=message;
 }
@@ -49,14 +50,14 @@ window.addEventListener('manual-advance',()=>{
   awaitingClear=true;
   clearFrames=0;
   candidate=null;
-  detectStatus('Aufnahme beendet. Kamera wartet auf freie Scheibe.');
+  detectStatus('Darts entfernen','waiting');
 });
 rearmButton.onclick=()=>{
   if(!empty)return;
   rearmRequested=true;
   clearFrames=0;
   candidate=null;
-  detectStatus('Leere Scheibe wird übernommen, sobald wieder ein ruhiges Livebild ankommt.');
+  detectStatus('Leere Scheibe wird geprüft','checking');
 };
 
 function resetVision() {
@@ -76,7 +77,8 @@ async function show(stream,keepCalibration=false) {
   recoverButton.hidden=true;
   video.srcObject=stream;
   await video.play();
-  status(keepCalibration?'Kamera läuft wieder.':'Kamera bereit. Kalibriere die Scheibe.');
+  status(keepCalibration?'Kamera läuft wieder.':'Kamera verbunden. Kalibriere die Scheibe.');
+  if(!keepCalibration)detectStatus('Kamera verbunden · Kalibrierung erforderlich','setup');
 }
 function acquireCamera(){
   if(!navigator.mediaDevices?.getUserMedia)throw Error('Kamera benötigt HTTPS oder localhost.');
@@ -112,7 +114,7 @@ byId('local').onclick=async()=>{
     for(const device of devices.filter(device=>device.kind==='videoinput'))
       byId('devices').add(new Option(device.label || 'Kamera',device.deviceId));
     byId('devices').value=localStream.getVideoTracks()[0].getSettings().deviceId || '';
-  }catch(error){status(error.message);}
+  }catch(error){status(error.message);detectStatus('Kamera nicht verfügbar','error');}
 };
 function installChannel(channel,connection){
   if(channel.label!=='dartcounter-video')return;
@@ -175,7 +177,7 @@ function newPeer(temporaryCamera) {
       releaseCamera();
       pairingStatus('Kameras verbunden.');
     }
-    if(connection.connectionState==='disconnected') pairingStatus('Kameraverbindung unterbrochen.');
+    if(connection.connectionState==='disconnected') {pairingStatus('Kameraverbindung unterbrochen.');detectStatus('Kameraverbindung unterbrochen','error');}
     if(connection.connectionState==='failed') {
       stopPairing();
       pairingStatus('Die Geräte erreichen sich nicht. Prüfe, ob beide im selben WLAN sind und das WLAN Geräteverbindungen erlaubt.');
@@ -350,6 +352,7 @@ byId('calibrate').onclick=()=>{
   anchorSelect.value='0';
   calibrationOptions.hidden=false;
   status('Kamerabild angehalten. Setze die Punkte auf den Drahtkreuzungen.');
+  detectStatus('Kalibrierung läuft','setup');
   refreshCalibration();
 };
 anchorSelect.onchange=refreshCalibration;
@@ -414,6 +417,7 @@ byId('save-calibration').onclick=()=>{
   measuredPixels=mask;
   marking=false;frozen=null;calibrationOptions.hidden=true;
   status('Kalibrierung gespeichert. Entferne alle Darts und tippe auf „Leere Scheibe erfassen“.');
+  detectStatus('Leere Scheibe erfassen','setup');
   frame();
 };
 function setReference(image){
@@ -427,7 +431,7 @@ byId('arm').onclick=()=>{
   setReference(previous);
   movingFrames=0;quiet=0;
   status('Dart-Erkennung bereit.');
-  detectStatus('Kamera bereit. Du kannst werfen.');
+  detectStatus('Erkennung bereit','ready');
 };
 const unshifted=[0,0,0];
 function colorDistance(a,b,i,offset=unshifted){
@@ -490,12 +494,12 @@ function observe(image,w,h) {
   else if(motionWindow)motionWindow--;
   quiet=still>Math.max(28,w*h*.00072)?0:quiet+1;
   movingFrames=quiet===0?movingFrames+1:0;
-  if(movingFrames===10)detectStatus('Bewegung im Bild. Warte, bis die Scheibe wieder ruhig ist.');
+  if(movingFrames===10)detectStatus('Bewegung im Bild · warte auf ruhiges Bild','checking');
   if(quiet<(robust?3:2)){candidate=null;clearFrames=0;return;}
   if(rearmRequested){
     if(++clearFrames<4)return;
     setReference(image);
-    detectStatus('Leere Scheibe übernommen. Kamera bereit.');
+    detectStatus('Leere Scheibe übernommen · bereit','ready');
     return;
   }
   if(tracked.length || awaitingClear){
@@ -508,12 +512,12 @@ function observe(image,w,h) {
       if(++clearFrames<4)return;
       const switched=!awaitingClear && Scoreboard.locked() && Scoreboard.advance();
       setReference(image);
-      detectStatus(switched?'Spielerwechsel. Leere Scheibe erkannt – Kamera bereit.':'Leere Scheibe erkannt – Kamera bereit.');
+      detectStatus(switched?'Spielerwechsel. Leere Scheibe erkannt – Kamera bereit.':'Leere Scheibe erkannt – Kamera bereit.','ready');
       return;
     }
     clearFrames=0;
     if(awaitingClear || Scoreboard.locked()){
-      detectStatus('Kamera wartet auf freie Scheibe. Falls sie leer ist, tippe auf „Scheibe ist leer“.');
+      detectStatus('Darts entfernen · Kamera wartet auf freie Scheibe','waiting');
       return;
     }
   }
@@ -546,7 +550,7 @@ function observe(image,w,h) {
   const point=shape.point;
   if(candidate && Math.hypot(candidate[0][0]-point[0],candidate[0][1]-point[1])<=5)candidate.push(point);
   else candidate=[point];
-  if(candidate.length<(robust?4:3))return;
+  if(candidate.length<(robust?4:3)){detectStatus('Treffer wird geprüft','checking');return;}
   const median=axis=>candidate.map(p=>p[axis]).sort((a,b)=>a-b)[Math.floor(candidate.length/2)];
   const stable=[median(0),median(1)];
   const boardPoint=transform(...stable);
@@ -567,12 +571,12 @@ function observe(image,w,h) {
   const nearDart=tracked.some(old=>Math.hypot(old.boardPoint[0]-boardPoint[0],old.boardPoint[1]-boardPoint[1])<Math.max(4,margin*1.6));
   const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
   const review=nearDart?'Darts sehr dicht':nearWire?'Nahe am Draht':'';
-  if(!Scoreboard.add(label,review?'Kamera · '+review:'Kamera'))return;
+  if(!Scoreboard.add(label,review?'Kamera · '+review:'Kamera',hit[0]?boardPoint:undefined))return;
   tracked.push(sampleDart(shape,image,boardPoint));
   motionWindow=0;
   reference=image;lastPoint=stable;candidate=null;
-  detectStatus(Scoreboard.locked()?'Aufnahme prüfen, dann Darts herausziehen oder „Aufnahme beenden“ tippen.':
-    'Treffer gebucht: '+label+(review?' · '+review:''));
+  if(Scoreboard.locked())detectStatus('Aufnahme abgeschlossen · Darts entfernen','waiting');
+  else detectStatus('Dart erkannt · '+label+(review?' · '+review:''),review?'review':'hit');
 }
 
 function drawCalibration(){
@@ -596,6 +600,15 @@ function drawCalibration(){
     context.stroke();
   }
 }
+function mirrorMatchPreview(){
+  const panel=byId('arena-camera-panel');
+  if(panel.hidden||document.body.dataset.view!=='match')return;
+  const preview=byId('arena-preview');
+  if(preview.width!==canvas.width||preview.height!==canvas.height){
+    preview.width=canvas.width;preview.height=canvas.height;
+  }
+  preview.getContext('2d').drawImage(canvas,0,0);
+}
 function frame(presented=false){
   if(marking || video.readyState<2 || !video.videoWidth || (!presented && video.currentTime===lastTime))return;
   lastTime=video.currentTime;
@@ -605,7 +618,7 @@ function frame(presented=false){
     lastRecovery=0;
     recoverButton.hidden=true;
     detectStatus(awaitingClear?'Livebild zurück. Kamera wartet auf freie Scheibe.':
-      empty?'Livebild zurück. Kamera bereit.':'Livebild zurück. Kalibriere die Scheibe.');
+      empty?'Livebild zurück. Kamera bereit.':'Livebild zurück. Kalibriere die Scheibe.',awaitingClear?'waiting':empty?'ready':'setup');
   }
   const scale=Math.min(1,1080/Math.max(video.videoWidth,video.videoHeight));
   const w=Math.round(video.videoWidth*scale),h=Math.round(video.videoHeight*scale);
@@ -626,6 +639,7 @@ function frame(presented=false){
     context.beginPath();context.arc(...lastPoint,8,0,2*Math.PI);
     context.strokeStyle='#ffcf55';context.lineWidth=2;context.stroke();
   }
+  mirrorMatchPreview();
 }
 
 let lastFrame=0;
@@ -645,7 +659,7 @@ setInterval(()=>{
     stalled=true;
     candidate=null;quiet=0;clearFrames=0;motionWindow=0;previous=null;
     recoverButton.hidden=false;
-    detectStatus('Standbild. Öffne den Kameratab auf dem Kameragerät.');
+    detectStatus('Standbild · Kameratab öffnen','error');
   }
   const now=performance.now();
   if(!lastRecovery){

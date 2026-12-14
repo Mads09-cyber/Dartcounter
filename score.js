@@ -2,7 +2,7 @@
 const byId=id=>document.getElementById(id);
 const readOnly=new URLSearchParams(location.search).get('score')==='1';
 const storageKey='dartcounter-match-v3';
-const defaultConfig={names:['Spieler 1','Spieler 2'],start:501,legs:3,format:'first',sets:1,doubleIn:false,doubleOut:true};
+const defaultConfig={names:['Crazyfrog','Gast'],start:501,legs:3,format:'first',sets:1,doubleIn:false,doubleOut:true};
 let config=defaultConfig, actions=[], game=DartGame.play(config,actions), selected=null, undoStack=[];
 let revision=0;
 
@@ -27,13 +27,14 @@ function persist(){
   try {localStorage.setItem(storageKey,JSON.stringify({config,actions}));}
   catch {entryStatus('Dieses Gerät kann den Spielstand im Browser gerade nicht speichern.');}
 }
-function commit(updated,message=''){
+function commit(updated,message='',kind='change'){
   try {
     const result=DartGame.play(config,updated);
     undoStack.push(actions);
     actions=updated;game=result;revision++;
     entryStatus(message);
     persist();render();
+    publish(kind);
     return true;
   } catch(error) {
     entryStatus(error.message);
@@ -43,15 +44,15 @@ function commit(updated,message=''){
 function locked(){
   return game.hits.length===3 || game.bust || game.legWinner!==null || game.winner!==null;
 }
-function add(label,source='manuell'){
+function add(label,source='manuell',position){
   const hit=DartGame.parseHit(label);
   if(!hit){entryStatus('Gültig sind z. B. T20, D16, 20, 25, Bull oder 0.');return false;}
   if(locked()){entryStatus('Beende die Aufnahme oder tippe auf einen Dart, um ihn zu korrigieren.');return false;}
-  return commit([...actions,{type:'hit',key:DartGame.key(game),label:hit.label,source,id:crypto.randomUUID()}]);
+  return commit([...actions,{type:'hit',key:DartGame.key(game),label:hit.label,source,id:crypto.randomUUID(),position}], '', 'hit');
 }
 function advance(){
   if(!game.hits.length || game.winner!==null)return false;
-  return commit([...actions,{type:'end',key:DartGame.key(game)}]);
+  return commit([...actions,{type:'end',key:DartGame.key(game)}],'','end');
 }
 function make(tag,content,className){
   const element=document.createElement(tag);
@@ -61,6 +62,7 @@ function make(tag,content,className){
 }
 function selectHit(hit){
   selected=hit.id;
+  if(document.body.dataset.view!=='match')window.dispatchEvent(new CustomEvent('app-route',{detail:'match'}));
   const field=byId('hit');
   field.value=hit.label==='Bull'?'Bull':hit.label;
   entryStatus('');
@@ -87,22 +89,43 @@ function chip(hit){
 }
 const number=value=>value.toFixed(2).replace('.',',');
 function render(){
+  const oldRest=Array.from(byId('players').children||[],card=>card.dataset.rest);
+  const oldPlayer=byId('players').dataset.active;
+  byId('players').dataset.active=String(game.player);
   const stats=DartGame.statistics(game);
-  const legFormat=config.format==='best'?'Best of '+(config.legs*2-1)+' Legs':'First to '+config.legs+' Legs';
+  const legFormat=config.format==='best' && config.names.length<=2?'Best of '+(config.legs*2-1)+' Legs':'First to '+config.legs+' Legs';
   const title=[config.start,config.doubleIn?'Double In':null,config.doubleOut?'Double Out':'Straight Out',
     config.sets===1?legFormat:legFormat+' pro Satz · First to '+config.sets+' Sätze'].filter(Boolean).join(' · ');
   byId('match').textContent=title+'  |  Leg '+(game.leg+1)+(config.sets>1?' · Satz '+(game.set+1):'');
   byId('players').replaceChildren(...config.names.map((name,i)=>{
     const active=i===game.player && game.winner===null;
     const card=make('article',undefined,active?'player active':'player');
+    card.dataset.rest=String(game.rest[i]);
     if(readOnly){
       card.append(make('h2',name),make('strong',game.rest[i]),make('span','Average '+number(stats[i].average),'meta'));
       if(active)card.setAttribute('aria-current','true');
       return card;
     }
-    const label=make('span',active?'Am Wurf':'','active-label');
-    const legs=config.sets>1?game.legs[i]+' Legs · '+game.sets[i]+' Sätze':game.legs[i]+' Legs';
-    card.append(make('h2',name),label,make('strong',game.rest[i]),make('span',legs+' · Ø '+number(stats[i].average),'meta'));
+    const heading=make('div',undefined,'player-head');
+    const mascot=/^(crazyfrog|luuk)$/i.test(name);
+    const avatar=make(mascot?'img':'span',mascot?undefined:name.slice(0,2).toUpperCase(),'avatar');
+    if(mascot){avatar.src='frog-mark.png';avatar.alt='';}
+    else avatar.setAttribute('aria-hidden','true');
+    const identity=make('div',undefined,'player-id');
+    identity.append(make('h2',name));
+    if(active)identity.append(make('span','Am Wurf','active-label'));
+    heading.append(avatar,identity);
+    const rest=make('strong',game.rest[i],oldRest[i]!==undefined&&oldRest[i]!==String(game.rest[i])?'score-pop':'');
+    const statsRow=make('div',undefined,'player-metrics');
+    const metrics=[['Average',number(stats[i].average)],['Legs',game.legs[i]]];
+    if(config.sets>1)metrics.push(['Sätze',game.sets[i]]);
+    for(const [name,value] of metrics){
+      const metric=make('div');
+      metric.append(make('span',name),make('b',value));
+      statsRow.append(metric);
+    }
+    if(active && oldPlayer!==undefined && oldPlayer!==String(game.player))card.classList.add('new-turn');
+    card.append(heading,rest,statsRow);
     return card;
   }));
   if(readOnly)return;
@@ -118,7 +141,8 @@ function render(){
   else if(game.bust) message='Bust · Aufnahme zählt 0. Darts herausziehen oder weiter.';
   else if(game.hits.length===3)message='Drei Darts gebucht. Prüfen, dann herausziehen oder „Aufnahme beenden“ tippen.';
   else if(game.entered[game.player]){
-    const route=DartGame.checkout(game.rest[game.player],3-game.hits.length,config.doubleOut);
+    let route=[];
+    for(let darts=1;darts<=3-game.hits.length&&!route.length;darts++)route=DartGame.checkout(game.rest[game.player],darts,config.doubleOut);
     if(route.length) message+=' · Checkout '+route.join(' → ');
   }
   byId('game-status').textContent=message;
@@ -153,6 +177,7 @@ function render(){
   byId('miss').disabled=locked();
   byId('undo').disabled=!undoStack.length&&!actions.length;
   byId('next').disabled=!game.hits.length||game.winner!==null;
+  byId('all-thrown').disabled=locked();
   byId('next').textContent=game.legWinner!==null?'Nächstes Leg':'Aufnahme beenden';
   renderEntry();
 }
@@ -162,7 +187,7 @@ byId('manual').onsubmit=event=>{
   const field=byId('hit'), hit=DartGame.parseHit(field.value);
   if(!hit){entryStatus('Gültig sind z. B. T20, D16, 20, 25, Bull oder 0.');return;}
   if(selected){
-    const corrected=actions.map(action=>action.id===selected?{...action,label:hit.label,source:'korrigiert'}:action);
+    const corrected=actions.map(action=>action.id===selected?{...action,label:hit.label,source:'korrigiert',position:undefined}:action);
     if(!commit(corrected,'Treffer korrigiert. Punkte und Statistiken wurden neu berechnet.'))return;
     selected=null;
   }else if(!add(hit.label))return;
@@ -177,11 +202,18 @@ byId('undo').onclick=()=>{
     game=DartGame.play(config,updated);
     actions=updated;selected=null;byId('hit').value='';revision++;
     entryStatus('Letzten Schritt rückgängig gemacht.');
-    persist();render();
+    persist();render();publish('undo');
   } catch(error) {entryStatus(error.message);}
 };
 byId('next').onclick=()=>{
   if(advance())window.dispatchEvent(new Event('manual-advance'));
+};
+byId('all-thrown').onclick=()=>{
+  if(locked())return;
+  const visit=DartGame.key(game);
+  const misses=Array.from({length:3-game.hits.length},()=>({type:'hit',key:visit,label:'0',source:'manuell',id:crypto.randomUUID()}));
+  if(commit([...actions,...misses,{type:'end',key:visit}],'Offene Darts als Fehlwürfe gebucht.','end'))
+    window.dispatchEvent(new Event('manual-advance'));
 };
 function renderFormat(){
   const best=byId('format').value==='best';
@@ -208,21 +240,28 @@ function settings(){
 byId('settings').onsubmit=event=>{
   event.preventDefault();
   const names=byId('names').value.split('\n').map(name=>name.trim().slice(0,30)).filter(Boolean);
-  if(names.length<1 || names.length>4){entryStatus('Gib einen bis vier Spielernamen ein, jeweils in einer Zeile.');return;}
+  const setupStatus=byId('settings-status');
+  setupStatus.textContent='';
+  if(names.length<1 || names.length>4){setupStatus.textContent='Gib einen bis vier Spielernamen ein, jeweils in einer Zeile.';return;}
+  if(names.length>2 && byId('format').value==='best'){
+    setupStatus.textContent='Bei mehr als zwei Spielern „First to“ wählen.';
+    byId('format').focus();
+    return;
+  }
   if(actions.length && !confirm('Laufendes Match zurücksetzen und neu starten?'))return;
   const format=byId('format').value, count=Number(byId('legs').value);
   config={names,start:Number(byId('start').value),format,legs:format==='best'?(count+1)/2:count,sets:Number(byId('sets').value),
     doubleIn:byId('in-rule').value==='double',doubleOut:byId('out-rule').value==='double'};
   actions=[];undoStack=[];selected=null;byId('hit').value='';game=DartGame.play(config,actions);revision++;
   entryStatus('Neues Match gestartet.');
-  persist();render();
+  persist();render();publish('start');
   window.dispatchEvent(new Event('manual-advance'));
-  byId('settings-panel').open=false;
+  window.dispatchEvent(new CustomEvent('app-route',{detail:'match'}));
 };
-byId('mode').onclick=()=>{
-  const clean=document.body.classList.toggle('clean');
-  byId('mode').textContent=clean?'Kamera und Einstellungen':'Nur Spielstand';
-};
-if(readOnly){document.body.classList.add('read-only');document.title='Dartcounter · Live-Score';}
-window.Scoreboard={get game(){return game;},get revision(){return revision;},locked,add,advance};
+function publish(kind){
+  window.dispatchEvent(new CustomEvent('score-render',{detail:kind}));
+}
+if(readOnly){document.body.classList.add('read-only');document.title='CRAZYFROG DARTS · Live-Score';}
+window.Scoreboard={get game(){return game;},get actions(){return actions;},get revision(){return revision;},
+  locked,add,advance};
 settings();render();
