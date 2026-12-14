@@ -90,7 +90,7 @@
     const legs=new Set(visits.map(visit=>visit.sessionId+'/'+visit.leg).filter(key=>finished.has(key))).size;
     return {parts,legacy:filter.legs?[]:matches.filter(item=>item.legacy),visits,legs};
   }
-  function modeKey(item){return item.mode==='segment'?'segment':'x01-'+item.start;}
+  function modeKey(item){return item.mode==='x01'?'x01-'+item.start:item.mode;}
   function summarize(parts,legacy=[],player=''){
     const summary={points:0,darts:0,firstPoints:0,firstDarts:0,finishes:0,chances:0,bestOut:0,bestLeg:null,breaks:{},finishing:[],archivedDarts:0};
     const thresholds=[60,100,140,170,180];

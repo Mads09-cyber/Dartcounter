@@ -1,4 +1,5 @@
 (function (root) {
+  const football=typeof module==='undefined'?root.DartFootball:require('./football.js');
   function parseHit(text) {
     const value=String(text).trim().toUpperCase();
     if(['0','MISS','FEHLWURF'].includes(value)) return {label:'0',points:0,double:false};
@@ -43,6 +44,7 @@
   }
 
   function play(config,actions) {
+    if(config.mode==='football')return football.play(config,actions,fresh(config),parseHit,key);
     if(config.mode==='segment')return train(config,actions);
     const g=fresh(config);
     let atStart=config.start, wasEntered=!config.doubleIn, earned=0;
@@ -119,7 +121,7 @@
       stat.points+=visit.points;
       stat.firstDarts+=first.length;
       if(!visit.bust) stat.firstPoints+=first.reduce((sum,hit)=>sum+hit.credit,0);
-      if(game.config.mode==='segment')continue;
+      if(game.config.mode==='segment'||game.config.mode==='football')continue;
       stat.high=Math.max(stat.high,visit.points);
       stat.bestOut=Math.max(stat.bestOut,visit.checkout);
       if(visit.checkout)stat.finishes++;

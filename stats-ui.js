@@ -28,7 +28,7 @@ if(!readOnly){
   const percent=value=>value===null?'–':fixed(value*100)+' %';
   const dateText=value=>value?date.format(value):'Datum unbekannt';
   function sessionTitle(item){
-    return (item.mode==='segment'?'Segmenttraining':item.start||'X01')+' · '+item.names.join(' / ')+' · '+dateText(item.date)+(item.active?' · laufend':'');
+    return (item.mode==='football'?'Fußball-Darts':item.mode==='segment'?'Segmenttraining':item.start||'X01')+' · '+item.names.join(' / ')+' · '+dateText(item.date)+(item.active?' · laufend':'');
   }
   function metric(label,value){
     const el=make('div',undefined,'metric');
@@ -339,9 +339,21 @@ if(!readOnly){
     }
     const rows=visits||[];
     if(!rows.length){card.append(muted('Es sind keine Aufnahmen für diese Auswahl gespeichert.'));return card;}
+    if(item.mode==='football'){
+      const names=[...new Set(rows.map(row=>row.playerName))];
+      card.append(table(['Spieler','Tore','Balleroberungen'],names.map(name=>{
+        const shots=rows.filter(row=>row.playerName===name).flatMap(row=>row.hits);
+        return [name,shots.filter(shot=>shot.credit).length,shots.filter(shot=>shot.recovered).length];
+      })));
+      if(item.match.winner!==null)card.append(muted(item.names[item.match.winner]+' gewinnt · '+item.config.goals+' Tore zum Sieg'));
+      card.append(table(['Aufnahme','Spieler','Darts','Tore'],rows.map(row=>[row.index,row.playerName,row.hits.map(shot=>shot.label+' · '+shot.event).join(', '),row.points])));
+      if(item.match.winner!==null)card.append(button('Revanche',()=>window.Scoreboard.repeatPractice(item.config),'secondary'));
+      return card;
+    }
     if(item.mode==='segment'){
       const hits=data.chooseHits(rows,{dart:controls.dart.value});
       card.append(accuracyCard(hits,item.config.target),drawBoard(hits,item.config.target,'points').area);
+      if(item.match.winner!==null)card.append(button('Erneut trainieren',()=>window.Scoreboard.repeatPractice(item.config),'secondary'));
       card.append(table(['Aufnahme','Ziel','Geworfene Darts','Zieltreffer'],rows.map(row=>[row.index,data.fieldName(item.config.target),row.hits.map(hit=>hit.label).join(', '),row.points])));
       return card;
     }
@@ -423,7 +435,7 @@ if(!readOnly){
   window.CrazyStats={focusSession(id){pendingSession=id;},render(records){
     allSessions=data.sessions(records,window.Scoreboard.game,window.Scoreboard.actions);
     replaceOptions(controls.player,[['','Alle Spieler'],...[...new Set([...window.Scoreboard.game.config.names,...allSessions.flatMap(item=>item.names)])].map(name=>[name,name])]);
-    replaceOptions(controls.mode,[['','Alle Modi'],['x01-301','301'],['x01-501','501'],['x01-701','701'],['segment','Segmenttraining']]);
+    replaceOptions(controls.mode,[['','Alle Modi'],['x01-301','301'],['x01-501','501'],['x01-701','701'],['segment','Segmenttraining'],['football','Fußball-Darts']]);
     replaceOptions(controls.session,[['','Alle Partien'],...allSessions.map(item=>[item.id,sessionTitle(item)])]);
     if(pendingSession&&allSessions.some(item=>item.id===pendingSession)){
       for(const control of Object.values(controls))control.value='';

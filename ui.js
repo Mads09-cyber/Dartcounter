@@ -34,6 +34,7 @@ if(readOnly){
     if(!id || match.winner===null)return null;
     const stored=archive.find(record=>record.id===id);
     return {id,savedAt:stored?.savedAt||new Date().toISOString(),names:[...match.config.names],winner:match.winner,
+      goals:match.config.mode==='football'?[...match.rest]:undefined,recoveries:match.recoveries,
       config:match.config,actions:window.Scoreboard.actions,mode:match.config.mode||'x01',start:match.config.start,legs:[...match.totalLegs],sets:[...match.sets],stats:DartGame.statistics(match)};
   }
   function updateArchive(kind){
@@ -101,13 +102,6 @@ if(readOnly){
     navigate('setup');
     byId('settings').requestSubmit();
   };
-  byId('open-training').onclick=event=>{
-    if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-    event.preventDefault();
-    event.stopPropagation();
-    navigate('setup');
-    byId('training-target').focus();
-  };
   document.querySelectorAll('[data-preset]').forEach(tile=>tile.onclick=()=>preset(tile.dataset.preset));
   const cameraLabels={idle:'Kamera einrichten',setup:'Kalibrierung',ready:'Erkennung bereit',hit:'Dart erkannt',
     review:'Treffer prüfen',waiting:'Darts entfernen',checking:'Trefferprüfung',error:'Kamera prüfen'};
@@ -139,7 +133,7 @@ if(readOnly){
     records.slice(0,limit).forEach(record=>{
       const row=make('div',undefined,'result-row'), info=make('span');
       info.append(make('b',record.names.join(' · ')),
-        make('small',(record.mode==='segment'?'Segmenttraining':record.start)+' · '+date.format(new Date(record.savedAt))));
+        make('small',(record.mode==='segment'?'Segmenttraining':record.mode==='football'?'Fußball-Darts':record.start)+' · '+date.format(new Date(record.savedAt))));
       row.append(info,make('span',record.mode==='segment'?'Training abgeschlossen':record.names[record.winner]+' gewinnt'));
       element.append(row);
     });
@@ -148,9 +142,9 @@ if(readOnly){
     const match=window.Scoreboard.game;
     byId('resume-match').textContent=window.Scoreboard.actions.length&&match.winner===null?'Match fortsetzen':'Match öffnen';
     matchList(byId('home-matches'),archive,3);
-    const portfolio=archive.filter(item=>item.mode!=='segment').flatMap(item=>item.stats.filter((_,i)=>profileName.test(item.names[i])));
+    const portfolio=archive.filter(item=>(!item.mode||item.mode==='x01')).flatMap(item=>item.stats.filter((_,i)=>profileName.test(item.names[i])));
     const index=match.config.names.findIndex(name=>profileName.test(name));
-    if(index>=0&&match.config.mode!=='segment'){
+    if(index>=0&&!match.config.mode){
       const live=DartGame.statistics(match)[index];
       if(live.darts)portfolio.push(live);
     }
@@ -160,7 +154,7 @@ if(readOnly){
     if(record)card.append(make('small','Höchste Aufnahme · Crazyfrog'));
   }
   function renderProfile(){
-    const matches=archive.filter(item=>item.mode!=='segment'&&item.names.some(name=>profileName.test(name)));
+    const matches=archive.filter(item=>(!item.mode||item.mode==='x01')&&item.names.some(name=>profileName.test(name)));
     const portfolio=matches.map(item=>item.stats[item.names.findIndex(name=>profileName.test(name))]);
     const avg=portfolio.reduce((sum,item)=>sum+item.points,0)*3/(portfolio.reduce((sum,item)=>sum+item.darts,0)||1);
     const wins=matches.filter(item=>profileName.test(item.names[item.winner])).length;
@@ -177,7 +171,7 @@ if(readOnly){
     if(view==='stats')window.CrazyStats?.render(archive);
   }
   function celebrate(kind){
-    if(view!=='match'||focus||!motion.checked||mediaMotion.matches||window.Scoreboard.game.config.mode==='segment')return;
+    if(view!=='match'||focus||!motion.checked||mediaMotion.matches||window.Scoreboard.game.config.mode)return;
     const match=window.Scoreboard.game;
     if(kind==='hit'){
       const chips=byId('darts').children;

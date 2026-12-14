@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#090d14">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body data-view="home">
 <div class="shell">
@@ -15,6 +15,7 @@
   <nav class="navigation" aria-label="Hauptnavigation">
     <a href="#home" data-route="home"><i class="nav-icon icon-home" aria-hidden="true"></i>Start</a>
     <a href="#match" data-route="match"><i class="nav-icon icon-target" aria-hidden="true"></i>Match</a>
+    <a href="#training" data-route="training"><i class="nav-icon icon-target" aria-hidden="true"></i>Training</a>
     <a href="#stats" data-route="stats"><i class="nav-icon icon-chart" aria-hidden="true"></i>Statistik</a>
     <a href="#profile" data-route="profile"><i class="nav-icon icon-profile" aria-hidden="true"></i>Profil</a>
     <a href="#setup" data-route="setup"><i class="nav-icon icon-setup" aria-hidden="true"></i>Setup</a>
@@ -31,7 +32,7 @@
     </div>
     <div class="hero-avatar"><img src="frog-mark.png" width="56" height="56" alt=""><span>CRAZYFROG</span></div>
   </div>
-  <div class="section-heading"><h2>Spielmodus</h2><a href="#setup" data-route="setup" id="open-training">Segmenttraining <span aria-hidden="true">↗</span></a></div>
+  <div class="section-heading"><h2>Spielmodus</h2><a href="#training" data-route="training">Training <span aria-hidden="true">↗</span></a></div>
   <div class="modes">
     <button class="mode-tile mode-301" data-preset="301"><span class="mode-title">301</span><span class="mode-caption">Kurzes Match</span><span class="mode-arrow" aria-hidden="true">↗</span></button>
     <button class="mode-tile mode-501" data-preset="501"><span class="mode-title">501</span><span class="mode-caption">Klassisches X01</span><span class="mode-arrow" aria-hidden="true">↗</span></button>
@@ -48,9 +49,11 @@
     <div><h2 id="visit-label">Aufnahme</h2><div id="darts" class="dart-list"></div></div>
     <div class="visit-total"><span id="visit-unit">Punkte</span><strong id="visit-total">0</strong></div>
   </div>
+  <p id="ball-status" aria-live="polite" hidden></p>
   <p id="game-status" aria-live="polite"></p>
   <p id="review-status" hidden>Gelb markierte Darts kannst du nach der Aufnahme antippen und korrigieren.</p>
 </section>
+<div id="training-board-wrap" hidden><details open class="panel"><summary>Zielscheibe</summary><canvas id="training-board" width="360" height="360" role="img"></canvas></details></div>
 <section class="entry" aria-label="Treffer korrigieren oder eingeben">
   <form id="manual">
     <label for="hit" id="hit-label">Dart eingeben</label>
@@ -62,6 +65,7 @@
     <button id="undo">Rückgängig</button>
     <button id="next">Aufnahme beenden</button>
     <button id="all-thrown" type="button">Alle drei geworfen</button>
+    <button id="training-rematch" type="button" hidden>Erneut trainieren</button>
     <button id="finish-training" type="button" hidden>Training abschließen</button>
     <a class="button secondary" href="#stats" data-route="stats" id="view-result-stats" hidden>Statistik ansehen</a>
   </div>
@@ -128,13 +132,31 @@ Spieler 2</textarea></label>
     <p id="settings-status" role="status"></p>
   </form>
 </section>
-  <section class="panel motion-panel">
+  <section class="panel motion-panel"><h2>Anzeige</h2><label class="toggle"><input id="motion" type="checkbox" checked> Treffer- und Matchanimationen</label><p class="muted">Die Einstellung für reduzierte Bewegung deines Geräts wird berücksichtigt.</p></section>
+</section>
+<section class="view training-view" data-screen="training" aria-labelledby="training-title" hidden>
+  <div class="screen-heading"><h1 id="training-title">Training</h1></div>
+  <div class="training-modes">
+    <button type="button" class="mode-tile" id="choose-football"><span class="mode-title">Fußball-Darts</span><span class="mode-caption">Bull für den Ball · Doppel für das Tor · 2–4 Spieler</span></button>
+    <button type="button" class="mode-tile" id="choose-segment"><span class="mode-title">Segmenttraining</span><span class="mode-caption">Ein Zielfeld gezielt üben</span></button>
+  </div>
+  <form id="football-config" class="panel motion-panel" hidden>
+    <h2>Fußball-Darts</h2>
+    <label>Spieler in Wurfreihenfolge, je ein Name pro Zeile<textarea id="football-names" rows="4" required>Crazyfrog
+Gast</textarea></label>
+    <button id="football-use-players" type="button" class="secondary">Spieler aus aktuellem Match übernehmen</button>
+    <label>Tore zum Sieg <input id="football-goals" type="number" value="5" min="1" step="1" required></label>
+    <div class="actions" aria-label="Schnellauswahl Tore"><button type="button" data-goals="3">3</button><button type="button" data-goals="5">5</button><button type="button" data-goals="10">10</button></div>
+    <details><summary>Kurzregeln</summary><p>25 holt den grünen Ball, Bull den roten. Mit Ball zählt ein passendes Doppel im Außenring als Tor. Danach ist der Ball wieder frei. Bis zu drei Darts pro Aufnahme.</p></details>
+    <button type="submit" class="primary">Spiel starten</button>
+    <p id="football-status" role="status"></p>
+  </form>
+  <section class="panel motion-panel" id="segment-config" hidden>
     <h2>Segmenttraining</h2>
     <div class="stat-filters"><label>Spieler<input id="training-player" value="Crazyfrog" maxlength="30"></label><label>Zielfeld<select id="training-target"></select></label></div>
     <button id="start-training" type="button">Segmenttraining starten</button>
     <p id="training-status" role="status"></p>
   </section>
-  <section class="panel motion-panel"><h2>Anzeige</h2><label class="toggle"><input id="motion" type="checkbox" checked> Treffer- und Matchanimationen</label><p class="muted">Die Einstellung für reduzierte Bewegung deines Geräts wird berücksichtigt.</p></section>
 </section>
 <section class="view camera-view" data-screen="camera" aria-labelledby="camera-title" hidden>
   <div class="screen-heading"><h1 id="camera-title">Kamera & Kalibrierung</h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
@@ -228,15 +250,17 @@ Spieler 2</textarea></label>
   <p id="sender-state" role="status"></p>
   <video id="sender-preview" playsinline muted></video>
 </section>
-<script defer src="vision.js?v=9"></script>
-<script defer src="game.js?v=9"></script>
-<script defer src="score.js?v=9"></script>
-<script defer src="fusion.js?v=9"></script>
-<script defer src="duo.js?v=9"></script>
-<script defer src="camera.js?v=9"></script>
-<script defer src="pairing.js?v=9"></script>
-<script defer src="stats-data.js?v=9"></script>
-<script defer src="stats-ui.js?v=9"></script>
-<script defer src="ui.js?v=9"></script>
+<script defer src="vision.js?v=10"></script>
+<script defer src="football.js?v=10"></script>
+<script defer src="game.js?v=10"></script>
+<script defer src="training-board.js?v=10"></script>
+<script defer src="score.js?v=10"></script>
+<script defer src="fusion.js?v=10"></script>
+<script defer src="duo.js?v=10"></script>
+<script defer src="camera.js?v=10"></script>
+<script defer src="pairing.js?v=10"></script>
+<script defer src="stats-data.js?v=10"></script>
+<script defer src="stats-ui.js?v=10"></script>
+<script defer src="ui.js?v=10"></script>
 </body>
 </html>

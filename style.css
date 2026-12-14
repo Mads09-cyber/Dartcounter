@@ -243,3 +243,37 @@ summary{font-family:var(--display);font-weight:700;cursor:pointer}
   #stat-content th,#stat-content td{padding:7px 5px}
   #stat-content tbody th{min-width:0}
 }
+.training-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.training-modes .mode-title{font-size:clamp(1.45rem,3vw,2.7rem);overflow-wrap:anywhere}
+#football-config{display:grid;gap:12px;max-width:560px}
+#football-config label{display:grid;gap:5px}
+#training-board-wrap{grid-area:board;max-width:430px;width:100%;margin-inline:auto}
+#training-board{width:100%;height:auto;max-height:38vh;object-fit:contain;display:block}
+.ball-label{display:block;font-size:.8rem;color:#86e69b}
+.ball-label.red{color:#ff979d}
+.training-match .player-id{min-width:0;overflow-wrap:anywhere}
+.training-match .player>strong{font-size:clamp(2.6rem,6vw,6.8rem)}
+.training-match .dart{height:auto;min-width:0;flex:1;white-space:normal}
+.training-match .dart-list{display:flex;flex-wrap:nowrap}
+.read-only #training-board-wrap,.clean #training-board-wrap,.clean #ball-status{display:none}
+@media(min-width:850px) and (orientation:landscape){
+ .training-match:not(.clean):not(.read-only) .arena:not([hidden]){display:grid;gap:12px;grid-template-columns:minmax(0,1fr) minmax(210px,.43fr);grid-template-areas:'heading heading' 'score board' 'entry entry'}
+ .training-match .arena-heading{grid-area:heading}.training-match .scoreboard{grid-area:score}.training-match .entry{grid-area:entry}
+ .training-match #training-board{max-height:none}
+}
+@media(max-width:600px){
+ .topbar .navigation{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .navigation a{font-size:.64rem}
+ .training-match .players{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:850px) and (orientation:landscape){
+ .training-match #arena-camera-panel,.training-match #history-panel,.training-match #stats-panel{grid-column:1/-1}
+}
+.training-match .arena{grid-template-columns:minmax(0,1fr)}
+.training-match .scoreboard,.training-match .entry,.training-match .player{min-width:0}
+.training-match .visit{min-width:0;flex-wrap:wrap}
+.training-match .dart-list{max-width:100%}
+.training-match #shot-target{max-width:100%}
+@media(min-width:850px) and (orientation:landscape){
+ .training-match:not(.clean):not(.read-only) .arena:not([hidden]){grid-template-columns:minmax(0,1fr) minmax(210px,.43fr)}
+}

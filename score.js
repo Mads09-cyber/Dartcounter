@@ -47,6 +47,7 @@ function locked(){
 }
 function documentedTarget(){
   if(config.mode==='segment')return config.target;
+  if(config.mode==='football')return undefined;
   const value=byId('shot-target').value;
   return value?DartGame.parseHit(value)?.label:undefined;
 }
@@ -87,9 +88,10 @@ function renderEntry(){
 }
 function chip(hit){
   const review=/^Kamera(?: [AB+]+)? · /.test(hit.source||'');
+  const label=hit.event?hit.label+' · '+hit.event:hit.label;
   const style=review?'dart needs-review':'dart';
-  if(readOnly)return make('span',hit.label,style);
-  const button=make('button',hit.label,style);
+  if(readOnly)return make('span',label,style);
+  const button=make('button',label,style);
   button.type='button';
   button.setAttribute('aria-label',hit.label+(review?', bitte prüfen':'')+' · korrigieren');
   button.title=hit.source || 'Treffer';
@@ -102,17 +104,19 @@ function render(){
   const oldPlayer=byId('players').dataset.active;
   byId('players').dataset.active=String(game.player);
   const stats=DartGame.statistics(game);
-  const training=config.mode==='segment';
+  const training=config.mode==='segment',football=config.mode==='football';
+  document.body.classList.toggle('training-match',training||football);
   const legFormat=config.format==='best' && config.names.length<=2?'Best of '+(config.legs*2-1)+' Legs':'First to '+config.legs+' Legs';
   const title=[config.start,config.doubleIn?'Double In':null,config.doubleOut?'Double Out':'Straight Out',
     config.sets===1?legFormat:legFormat+' pro Satz · First to '+config.sets+' Sätze'].filter(Boolean).join(' · ');
-  byId('match').textContent=training?'Segmenttraining · Ziel '+config.target:title+'  |  Leg '+(game.leg+1)+(config.sets>1?' · Satz '+(game.set+1):'');
+  byId('match').textContent=football?'Fußball-Darts · First to '+config.goals:training?'Segmenttraining':title+'  |  Leg '+(game.leg+1)+(config.sets>1?' · Satz '+(game.set+1):'');
   byId('players').replaceChildren(...config.names.map((name,i)=>{
     const active=i===game.player && game.winner===null;
     const card=make('article',undefined,active?'player active':'player');
+    const mainValue=training?config.target:game.rest[i];
     card.dataset.rest=String(game.rest[i]);
     if(readOnly){
-      card.append(make('h2',name),make('strong',game.rest[i]),make('span',training?'Ziel '+config.target:'Average '+number(stats[i].average),'meta'));
+      card.append(make('h2',name),make('strong',mainValue),make('span',football?'Tore':training?game.rest[i]+' / '+stats[i].darts:'Average '+number(stats[i].average),'meta'));
       if(active)card.setAttribute('aria-current','true');
       return card;
     }
@@ -124,10 +128,11 @@ function render(){
     const identity=make('div',undefined,'player-id');
     identity.append(make('h2',name));
     if(active)identity.append(make('span','Am Wurf','active-label'));
+    if(football&&game.ball?.player===i)identity.append(make('span',game.ball.color==='red'?'⚽ Roter Ball':'⚽ Grüner Ball','ball-label '+game.ball.color));
     heading.append(avatar,identity);
-    const rest=make('strong',game.rest[i],oldRest[i]!==undefined&&oldRest[i]!==String(game.rest[i])?'score-pop':'');
+    const rest=make('strong',mainValue,oldRest[i]!==undefined&&oldRest[i]!==String(game.rest[i])?'score-pop':'');
     const statsRow=make('div',undefined,'player-metrics');
-    const metrics=training?[['Ziel',config.target],['Versuche',stats[i].darts]]:[['Average',number(stats[i].average)],['Legs',game.legs[i]]];
+    const metrics=football?[['Tore zum Sieg',config.goals]]:training?[['Treffer / Versuche',game.rest[i]+' / '+stats[i].darts],['Trefferquote',stats[i].darts?number(100*game.rest[i]/stats[i].darts)+' %':'–']]:[['Average',number(stats[i].average)],['Legs',game.legs[i]]];
     if(config.sets>1)metrics.push(['Sätze',game.sets[i]]);
     for(const [name,value] of metrics){
       const metric=make('div');
@@ -139,25 +144,36 @@ function render(){
     return card;
   }));
   if(readOnly)return;
+  byId('arena-title').textContent=football?'Fußball-Darts':training?'Segmenttraining':'Live-Match';
   const shown=game.live || game.rows.at(-1);
   byId('visit-label').textContent=(game.live?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+(shown?config.names[shown.player]:'');
   const shownHits=shown?.hits||[];
   byId('review-status').hidden=readOnly||!shownHits.some(hit=>/^Kamera(?: [AB+]+)? · /.test(hit.source||''));
   byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>shownHits[i]?chip(shownHits[i]):make('span','–','dart empty')));
   byId('visit-total').textContent=shown?.points||0;
-  byId('visit-unit').textContent=training?'Zieltreffer':'Punkte';
+  byId('visit-unit').textContent=football?'Tore':training?'Zieltreffer':'Punkte';
   let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';
   if(game.winner!==null) message=training?'Training abgeschlossen.':config.names[game.winner]+' gewinnt das Match.';
   else if(game.legWinner!==null) message=config.names[game.legWinner]+(game.setWinner!==null?' gewinnt den Satz.':' gewinnt das Leg.')+' Darts herausziehen oder weiter.';
   else if(game.bust) message='Bust · Aufnahme zählt 0. Darts herausziehen oder weiter.';
   else if(game.hits.length===3)message='Drei Darts gebucht. Prüfen, dann herausziehen oder „Aufnahme beenden“ tippen.';
-  else if(!training && game.entered[game.player]){
+  else if(!training && !football && game.entered[game.player]){
     let route=[];
     for(let darts=1;darts<=3-game.hits.length&&!route.length;darts++)route=DartGame.checkout(game.rest[game.player],darts,config.doubleOut);
     if(route.length) message+=' · Checkout '+route.join(' → ');
   }
   byId('game-status').textContent=message;
-  byId('stats-panel').hidden=training;
+  byId('stats-panel').hidden=training||football;
+  byId('training-rematch').textContent=football?'Revanche':'Erneut trainieren';
+  byId('training-rematch').hidden=(!training&&!football)||game.winner===null;
+  const ball=byId('ball-status');
+  ball.hidden=!football;
+  ball.textContent=game.ball?'Ballbesitz · '+config.names[game.ball.player]+(game.ball.color==='red'?' · Rot':' · Grün'):'Ball frei';
+  if(football&&game.winner===null&&game.hits.length<3)
+    byId('game-status').textContent=game.ball?.player!==game.player?'Ball holen · 25 oder 50':game.ball.color==='red'?'Rotes Doppel treffen':'Grünes Doppel treffen';
+  byId('training-board-wrap').hidden=!training&&!football;
+  if(training||football)drawTrainingBoard(football);
+
   byId('stats').replaceChildren();
   const head=make('thead');
   const headings=make('tr');
@@ -190,7 +206,7 @@ function render(){
   byId('undo').disabled=!undoStack.length&&!actions.length;
   byId('next').disabled=!game.hits.length||game.winner!==null;
   byId('all-thrown').disabled=locked();
-  byId('shot-target-label').hidden=training;
+  byId('shot-target-label').hidden=training||football;
   byId('finish-training').hidden=!training||game.winner!==null||!actions.length;
   byId('view-result-stats').hidden=game.winner===null;
 
@@ -247,13 +263,46 @@ byId('start-training').onclick=()=>{
   const name=byId('training-player').value.trim().slice(0,30);
   if(!name||!target||target==='0'){byId('training-status').textContent='Spieler und Zielfeld angeben.';return;}
   if(actions.length&&game.winner===null&&!confirm('Die laufende Partie wird durch das Training ersetzt. Fortfahren?'))return;
-  config={...defaultConfig,names:[name],mode:'segment',target};
+  byId('training-status').textContent='';
+  startPractice({...defaultConfig,names:[name],mode:'segment',target});
+};
+function repeatPractice(nextConfig){
+  if(actions.length&&game.winner===null&&!confirm('Die laufende Partie durch ein neues Training ersetzen?'))return;
+  startPractice(nextConfig);
+}
+function startPractice(nextConfig){
+  config=nextConfig;
   actions=[];undoStack=[];selected=null;revision++;game=DartGame.play(config,actions);
   byId('training-status').textContent='';
   byId('hit').value='';
   persist();render();publish('start');
   window.dispatchEvent(new Event('manual-advance'));
   window.dispatchEvent(new CustomEvent('app-route',{detail:'match'}));
+}
+byId('training-rematch').onclick=()=>startPractice(config);
+for(const [id,panel,other] of [['choose-football','football-config','segment-config'],['choose-segment','segment-config','football-config']]){
+  byId(id).onclick=()=>{
+    byId(panel).hidden=false;byId(other).hidden=true;
+    byId(panel).querySelector('input, textarea').focus();
+  };
+}
+for(const btn of document.querySelectorAll('[data-goals]'))
+  btn.onclick=()=>{byId('football-goals').value=btn.dataset.goals;};
+byId('football-use-players').onclick=()=>{
+  const names=config.names;
+  if(names.length>=2)byId('football-names').value=names.join('\n');
+  else byId('football-status').textContent='Im aktuellen Spiel ist nur ein Spieler eingetragen.';
+};
+byId('football-config').onsubmit=event=>{
+  event.preventDefault();
+  const names=byId('football-names').value.split('\n').map(name=>name.trim().slice(0,30)).filter(Boolean);
+  const goals=Number(byId('football-goals').value);
+  if(names.length<2||names.length>4||new Set(names.map(name=>name.toLowerCase())).size!==names.length||!Number.isSafeInteger(goals)||goals<1){
+    byId('football-status').textContent='Gib zwei bis vier unterschiedliche Namen und eine positive ganze Torzahl ein.';return;
+  }
+  if(actions.length&&game.winner===null&&!confirm('Die laufende Partie durch Fußball-Darts ersetzen?'))return;
+  byId('football-status').textContent='';
+  startPractice({...defaultConfig,names,mode:'football',goals});
 };
 function renderFormat(){
   const best=byId('format').value==='best';
@@ -303,5 +352,5 @@ function publish(kind){
 }
 if(readOnly){document.body.classList.add('read-only');document.title='CRAZYFROG DARTS · Live-Score';}
 window.Scoreboard={get game(){return game;},get actions(){return actions;},get revision(){return revision;},
-  locked,add,advance};
+  locked,add,advance,repeatPractice};
 settings();render();
