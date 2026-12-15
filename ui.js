@@ -1,4 +1,13 @@
 'use strict';
+const appBack=byId('route-back'),appHome=byId('route-home');
+if(readOnly||document.body.classList.contains('sender-mode')){
+  const tools=appBack.parentElement;
+  tools.classList.add('standalone-tools');
+  document.body.prepend(tools);
+  appHome.removeAttribute('data-route');
+  appHome.href=location.pathname+'#home';
+  appBack.onclick=()=>location.assign(location.pathname+(readOnly?'#match':'#camera'));
+}
 if(readOnly){
   document.body.dataset.view='match';
   document.querySelector('[data-screen="match"]').hidden=false;
@@ -59,11 +68,26 @@ if(readOnly){
     byId('mode').textContent=focus?'Fokus schließen':'Fokus';
     byId('mode').setAttribute('aria-pressed',String(focus));
   }
+  // Keep the app's own route trail per history entry. Never leave the PWA on Back.
+  const trail=()=>Array.isArray(history.state?.frogTrail)?history.state.frogTrail.filter(v=>views.has(v)):[];
+  let openedMatch=false;
+  if(!document.body.classList.contains("sender-mode"))appBack.onclick=()=>{
+    if(focus){setFocus(false);return}
+    const stack=trail();
+    const previous=stack.pop()||'home';
+    history.replaceState({frogTrail:stack},'','#'+previous);
+    navigate(previous,false);
+  };
   function navigate(target,write=true){
     if(!views.has(target))target='home';
     if(target==='result'&&window.Scoreboard.game.winner===null)target='match';
     if(target!=='match')setFocus(false);
     const changed=view!==target;
+    if(target==='match')openedMatch=true;
+    if(changed&&write){
+      const stack=target==='home'?[]:[...trail(),view].slice(-40);
+      history.pushState({frogTrail:stack},'','#'+target);
+    }
     document.querySelectorAll('dialog[open]:not(#check-dart)').forEach(d=>d.close());
     view=target;
     document.body.dataset.view=target;
@@ -72,7 +96,7 @@ if(readOnly){
       if(link.dataset.route===target)link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
-    if(write && location.hash!=='#'+target)window.history.pushState(null,'','#'+target);
+
     if(changed)window.scrollTo(0,0);
     renderView();
   }
@@ -145,7 +169,7 @@ if(readOnly){
   function renderHome(){
     const match=window.Scoreboard.game;
     const resume=byId('resume-match');
-    resume.hidden=match.winner===null&&!window.Scoreboard.actions.length&&!match.config.mode;
+    resume.hidden=!openedMatch&&match.winner===null&&!window.Scoreboard.actions.length&&!match.config.mode;
     resume.textContent=match.winner===null?'Partie fortsetzen →':'Ergebnis ansehen →';
     resume.dataset.route=match.winner===null||match.config.mode==='segment'?'match':'result';
     resume.href='#'+resume.dataset.route;
