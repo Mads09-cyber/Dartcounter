@@ -77,7 +77,7 @@ function selectHit(hit){
   field.value=hit.label==='Bull'?'Bull':hit.label;
   entryStatus('');
   renderEntry();
-  field.focus();
+  window.openEntry?.();field.focus();
   field.select();
 }
 function renderEntry(){
@@ -92,6 +92,7 @@ function chip(hit){
   const style=review?'dart needs-review':'dart';
   if(readOnly)return make('span',label,style);
   const button=make('button',label,style);
+  button.replaceChildren(make('b',/^\d+$/.test(hit.label)&&+hit.label>0&&+hit.label<=20?'S'+hit.label:hit.label),make('small',hit.event||DartGame.parseHit(hit.label)?.points||0));
   button.type='button';
   button.setAttribute('aria-label',hit.label+(review?', bitte prüfen':'')+' · korrigieren');
   button.title=hit.source || 'Treffer';
@@ -127,13 +128,13 @@ function render(){
     else avatar.setAttribute('aria-hidden','true');
     const identity=make('div',undefined,'player-id');
     identity.append(make('h2',name));
-    if(active)identity.append(make('span','Am Wurf','active-label'));
-    if(football&&game.ball?.player===i)identity.append(make('span',game.ball.color==='red'?'⚽ Roter Ball':'⚽ Grüner Ball','ball-label '+game.ball.color));
+    if(active){identity.append(make('span','▸','active-label'));card.setAttribute('aria-current','true')}
+    if(football&&game.ball?.player===i)identity.append(make('span',game.ball.color==='red'?'● Roter Ball':'● Grüner Ball','ball-label '+game.ball.color));
     heading.append(avatar,identity);
     const rest=make('strong',mainValue,oldRest[i]!==undefined&&oldRest[i]!==String(game.rest[i])?'score-pop':'');
     const statsRow=make('div',undefined,'player-metrics');
-    const metrics=football?[['Tore zum Sieg',config.goals]]:training?[['Treffer / Versuche',game.rest[i]+' / '+stats[i].darts],['Trefferquote',stats[i].darts?number(100*game.rest[i]/stats[i].darts)+' %':'–']]:[['Average',number(stats[i].average)],['Legs',game.legs[i]]];
-    if(config.sets>1)metrics.push(['Sätze',game.sets[i]]);
+    const metrics=football?[['Tore zum Sieg',config.goals]]:training?[['Treffer / Versuche',game.rest[i]+' / '+stats[i].darts],['Trefferquote',stats[i].darts?number(100*game.rest[i]/stats[i].darts)+' %':'–']]:[['Ø 3 Darts',stats[i].darts?number(stats[i].average):'–'],['Letzte',game.rows.filter(r=>r.player===i).at(-1)?.points??'–'],['Darts',stats[i].darts]];
+    if(!training&&!football)heading.append(make('small',game.legs[i]+' Legs · '+game.sets[i]+' Sets'));
     for(const [name,value] of metrics){
       const metric=make('div');
       metric.append(make('span',name),make('b',value));
@@ -145,7 +146,7 @@ function render(){
   }));
   if(readOnly)return;
   byId('arena-title').textContent=football?'Fußball-Darts':training?'Segmenttraining':'Live-Match';
-  const shown=game.live || game.rows.at(-1);
+  const shown=game.live;
   byId('visit-label').textContent=(game.live?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+(shown?config.names[shown.player]:'');
   const shownHits=shown?.hits||[];
   byId('review-status').hidden=readOnly||!shownHits.some(hit=>/^Kamera(?: [AB+]+)? · /.test(hit.source||''));
@@ -156,7 +157,7 @@ function render(){
   if(game.winner!==null) message=training?'Training abgeschlossen.':config.names[game.winner]+' gewinnt das Match.';
   else if(game.legWinner!==null) message=config.names[game.legWinner]+(game.setWinner!==null?' gewinnt den Satz.':' gewinnt das Leg.')+' Darts herausziehen oder weiter.';
   else if(game.bust) message='Bust · Aufnahme zählt 0. Darts herausziehen oder weiter.';
-  else if(game.hits.length===3)message='Drei Darts gebucht. Prüfen, dann herausziehen oder „Aufnahme beenden“ tippen.';
+  else if(game.hits.length===3)message='Darts entfernen';
   else if(!training && !football && game.entered[game.player]){
     let route=[];
     for(let darts=1;darts<=3-game.hits.length&&!route.length;darts++)route=DartGame.checkout(game.rest[game.player],darts,config.doubleOut);
@@ -224,7 +225,7 @@ byId('manual').onsubmit=event=>{
     selected=null;
   }else if(!add(hit.label))return;
   field.value='';
-  renderEntry();
+  byId('input-sheet')?.close();renderEntry();
 };
 byId('cancel-edit').onclick=()=>{selected=null;byId('hit').value='';renderEntry();entryStatus('');};
 byId('miss').onclick=()=>add('0');

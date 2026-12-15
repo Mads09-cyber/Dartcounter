@@ -5,7 +5,7 @@ if(!readOnly){
   const controls=Object.fromEntries(['player','mode','range','session','legs','target','dart'].map(key=>[key,byId('stat-'+key)]));
   const options=data.targets.map(value=>[value,data.fieldName(value)]);
   const date=new Intl.DateTimeFormat('de-DE',{dateStyle:'medium'});
-  let tab='overview',boardMode='segments',scale=1,compare=30,pendingSession=null;
+  let tab='overview',boardMode='density',scale=1,compare=30,pendingSession=null;
   function replaceOptions(select,items,preferred=select.value){
     select.replaceChildren(...items.map(([value,label])=>new Option(label,value)));
     if(items.some(([value])=>value===preferred))select.value=preferred;
@@ -78,8 +78,8 @@ if(!readOnly){
   function overview(partitions){
     const score=data.summarize(partitions.parts,partitions.legacy,controls.player.value);
     const total=partitions.visits.reduce((sum,visit)=>sum+visit.hits.length,0);
-    content.append(metrics(['Geworfene Darts · alle Modi',total+score.archivedDarts],['3-Dart-Average · X01',fixed(score.average)],['First 9 · X01',fixed(score.firstNine)],
-      ['Checkout-Quote pro Aufnahme · X01',percent(score.checkout)],['Bestes Leg · Darts',score.bestLeg??'–'],['Höchster Checkout',score.bestOut||'–']));
+    content.append(metrics(['Darts',total+score.archivedDarts],['3-Dart-Average · X01',fixed(score.average)],['First 9 · X01',fixed(score.firstNine)],
+      ['Checkouts · X01',percent(score.checkout)],['Bestes Leg · Darts',score.bestLeg??'–'],['Höchster Checkout',score.bestOut||'–']));
     const ranges=panel('Hohe Aufnahmen · X01');
     ranges.append(muted('Die Schwellen überschneiden sich. Eine 180 zählt auch zu 170+, 140+, 100+ und 60+.'),
       metrics(...Object.entries(score.breaks).map(([threshold,count])=>[threshold==='180'?'180 genau':threshold+' und mehr',count])));
@@ -108,12 +108,12 @@ if(!readOnly){
     const a=target?data.accuracy(hits,target):null;
     const maximum=Math.max(1,...counts.values());
     let offset=[0,0],drag=null;
-    const dimensions=()=>({factor:2.33*scale,origin:[480+offset[0],480+offset[1]]});
+    const dimensions=()=>({factor:2.44*(view==='live'?1:scale),origin:[480+offset[0],480+offset[1]]});
     function plot(){
       ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,960,960);
       const {factor,origin}=dimensions();
       ctx.translate(...origin);ctx.scale(factor,factor);
-      ctx.beginPath();ctx.arc(0,0,190,0,Math.PI*2);ctx.fillStyle='#090d14';ctx.fill();
+      ctx.beginPath();ctx.arc(0,0,190,0,Math.PI*2);ctx.fillStyle='#060907';ctx.fill();
       function sector(inner,outer,angle,end,key,base){
         ctx.beginPath();ctx.arc(0,0,outer,angle,end);
         if(inner)ctx.arc(0,0,inner,end,angle,true);else ctx.lineTo(0,0);
@@ -123,39 +123,57 @@ if(!readOnly){
         if(view==='segments'&&count){ctx.fillStyle='rgba(190,242,100,'+(.17+.71*count/maximum)+')';ctx.fill();}
         const unknown=/^[IO]/.test(key)?counts.get(key.slice(1)):0;
         if(view==='segments'&&unknown){ctx.fillStyle='rgba(139,92,246,'+(.16+.48*unknown/maximum)+')';ctx.fill();}
-        ctx.lineWidth=.85;ctx.strokeStyle='#657084';ctx.stroke();
+        ctx.lineWidth=.85;ctx.strokeStyle='#b9bda9';ctx.stroke();
       }
-      sector(0,6.35,0,Math.PI*2,'Bull','#693843');
-      sector(6.35,15.9,0,Math.PI*2,'25','#334964');
+      sector(0,6.35,0,Math.PI*2,'Bull','#cf4144');
+      sector(6.35,15.9,0,Math.PI*2,'25','#209e72');
       data.sectors.forEach((value,i)=>{
         const angle=(i-.5)*Math.PI/10-Math.PI/2,end=angle+Math.PI/10;
-        const base=i%2?'#29354a':'#141d2a';
+        const base=i%2?'#e6dfc6':'#151916';
         sector(15.9,99,angle,end,'I'+value,base);
-        sector(99,107,angle,end,'T'+value,i%2?'#344d47':'#62404b');
+        sector(99,107,angle,end,'T'+value,i%2?'#209e72':'#cf4144');
         sector(107,162,angle,end,'O'+value,base);
-        sector(162,170,angle,end,'D'+value,i%2?'#344d47':'#62404b');
-        ctx.fillStyle='#f8fafc';ctx.font='9px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+        sector(162,170,angle,end,'D'+value,i%2?'#209e72':'#cf4144');
+        ctx.fillStyle='#f8fafc';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
         ctx.fillText(String(value),...data.ray(i*Math.PI/10,180));
       });
       if(view==='density'){
-        const spots=new Map();
-        for(const hit of measured){
-          const [x,y]=hit.position;
-          const key=Math.round(x/4)+','+Math.round(y/4);
-          const old=spots.get(key)||{x:0,y:0,n:0};
-          old.x+=x;old.y+=y;old.n++;spots.set(key,old);
+        // Smooth a board-space histogram so close hits contribute to the same peak.
+        const layer=document.createElement('canvas');
+        layer.width=layer.height=420;
+        const lc=layer.getContext('2d'),img=lc.createImageData(420,420);
+        const bins=new Map(),values=new Float32Array(420*420);
+        for(const {position:[x,y]} of measured){
+          const col=Math.round(x)+210,row=Math.round(y)+210;
+          if(col<0||col>=420||row<0||row>=420)continue;
+          const k=row*420+col;bins.set(k,(bins.get(k)||0)+1);
         }
-        ctx.globalCompositeOperation='screen';
-        const max=Math.max(1,...[...spots.values()].map(point=>point.n));
-        for(const spot of spots.values()){
-          const x=spot.x/spot.n,y=spot.y/spot.n;
-          const glow=ctx.createRadialGradient(x,y,0,x,y,13);
-          glow.addColorStop(0,'rgba(188,128,255,'+(.14+.58*spot.n/max)+')');
-          glow.addColorStop(1,'rgba(139,92,246,0)');
-          ctx.fillStyle=glow;ctx.beginPath();ctx.arc(x,y,13,0,Math.PI*2);ctx.fill();
+        let peak=0;
+        for(const [k,count] of bins){
+          for(let j=-16;j<=16;j++)for(let i=-16;i<=16;i++){
+            const r=i*i+j*j,idx=k+j*420+i;
+            if(r>256||idx<0||idx>=values.length||k%420+i<0||k%420+i>=420)continue;
+            values[idx]+=count*Math.exp(-r/90);
+            peak=Math.max(peak,values[idx]);
+          }
         }
-        ctx.globalCompositeOperation='source-over';
+        const palette=[[32,136,255],[25,213,149],[255,223,54],[255,67,54]];
+        if(peak)values.forEach((v,i)=>{
+          if(!v)return;
+          const n=3*Math.sqrt(v/peak),lo=Math.min(2,Math.floor(n));
+          for(let c=0;c<3;c++)img.data[4*i+c]=palette[lo][c]+(palette[lo+1][c]-palette[lo][c])*(n-lo);
+          img.data[4*i+3]=Math.min(243,n*340);
+        });
+        lc.putImageData(img,0,0);ctx.drawImage(layer,-210.5,-210.5);
       }
+      if(view==='live')hits.forEach((hit,i)=>{
+        if(!hit.position)return;
+        const [x,y]=hit.position;
+        ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);
+        ctx.fillStyle=['#b5f34a','#61daff','#ffbb45'][i];ctx.fill();
+        ctx.strokeStyle='#080d09';ctx.lineWidth=1;ctx.stroke();
+        ctx.fillStyle='#080d09';ctx.font='bold 9px sans-serif';ctx.fillText(i+1,x,y);
+      });
       if(view==='points'){
         for(const hit of measured){
           ctx.beginPath();ctx.arc(...hit.position,2.2,0,Math.PI*2);
@@ -227,14 +245,15 @@ if(!readOnly){
     return {area,counts,measured:measured.length};
   }
   function boardView(hits,target){
-    const card=panel('Interaktives Trefferbild');
+    const card=panel('Trefferbild');
     const toggle=make('div',undefined,'actions stat-map-buttons');
-    for(const [id,title] of [['segments','Segment-Heatmap'],['points','Einzelwürfe'],['density','Dichtekarte']]){
-      const el=button(title,()=>{boardMode=id;draw();});
+    for(const [id,title] of [['density','Heatmap'],['points','Trefferpunkte'],['segments','Segmente'],['aim','Zielgenauigkeit']]){
+      const el=button(title,()=>{if(id==='aim')return go('accuracy');boardMode=id;draw();});
       el.setAttribute('aria-pressed',String(boardMode===id));toggle.append(el);
     }
     const {area,counts,measured}=drawBoard(hits,target,boardMode);
-    card.append(toggle,muted(hits.length+' Würfe · '+measured+' mit Position · '+(counts.get('OUT')||0)+' gemessen außerhalb · '+(counts.get('0')||0)+' Fehlwürfe ohne genaue Lage'),area);
+    card.classList.add('map');card.append(toggle,muted(hits.length+' Würfe · '+measured+' mit Position · '+(counts.get('OUT')||0)+' gemessen außerhalb · '+(counts.get('0')||0)+' Fehlwürfe ohne genaue Lage'),area);
+    if(boardMode==='density')area.append(make('small','Wenig                    Häufig','legend'));
     const detected=hits.filter(hit=>hit.detection?.origin==='camera');
     if(detected.length){
       const count=decision=>detected.filter(hit=>hit.detection.decision===decision).length;
@@ -384,6 +403,7 @@ if(!readOnly){
     return card;
   }
   function historyView(selection,target){
+    if(tab==='trend'){
     const unit=timeUnit(Number(controls.range.value));
     const trends=data.trends(selection.parts,unit,target,controls.dart.value,selection.legacy,controls.player.value);
     const lines=make('div',undefined,'stat-split');
@@ -407,6 +427,7 @@ if(!readOnly){
       ]));
       content.append(comparison);
     }
+    return;}
     const list=panel('Matches und Trainings');
     const matches=allSessions.filter(item=>selection.parts.some(part=>part.id===item.id)||selection.legacy.some(part=>part.id===item.id));
     if(!matches.length)list.append(muted('Keine Einträge für diese Auswahl gespeichert.'));
@@ -429,15 +450,15 @@ if(!readOnly){
     }
     content.replaceChildren();
     const hits=data.chooseHits(selection.visits,{target:(tab==='board'||tab==='accuracy')?target:'',dart:controls.dart.value});
-    if(tab==='overview')overview(selection);
+    if(tab==='overview'){overview(selection);const m=content.firstChild;boardView(hits,'');m.after(content.querySelector('.map'));}
     if(tab==='board')boardView(hits,target);
     if(tab==='accuracy')accuracyView(hits,target);
     if(tab==='checkout')checkoutView(selection,hits);
-    if(tab==='history')historyView(selection,target);
+    if(tab==='history'||tab==='trend')historyView(selection,target);
   }
   for(const item of byId('stat-tabs').querySelectorAll('button'))item.onclick=()=>go(item.dataset.statTab);
   for(const control of Object.values(controls))control.onchange=()=>draw();
-  window.CrazyStats={focusSession(id){pendingSession=id;},render(records){
+  window.CrazyStats={live:hits=>drawBoard(hits,'','live').area.querySelector('canvas'),focusSession(id){pendingSession=id;},render(records){
     allSessions=data.sessions(records,window.Scoreboard.game,window.Scoreboard.actions);
     replaceOptions(controls.player,[['','Alle Spieler'],...[...new Set([...window.Scoreboard.game.config.names,...allSessions.flatMap(item=>item.names)])].map(name=>[name,name])]);
     replaceOptions(controls.mode,[['','Alle Modi'],['x01-301','301'],['x01-501','501'],['x01-701','701'],['segment','Segmenttraining'],['football','Fußball-Darts']]);

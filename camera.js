@@ -648,7 +648,7 @@ function observe(image,w,h) {
   movingFrames=quiet===0?movingFrames+1:0;
   if(movingFrames===10)detectStatus('Bewegung im Bild · warte auf ruhiges Bild','checking');
   if(quiet<(robust?3:2)){candidate=null;clearFrames=0;return;}
-  if(tracked.length || awaitingClear || rearmRequested || Scoreboard.locked()){
+  if(tracked.length || awaitingClear || rearmRequested || (!hub.testing&&Scoreboard.locked())){
     const offset=brightnessOffset(image,empty);
     const fromEmpty=difference(image,empty,threshold,null,offset);
     const gone=tracked.filter(dart=>dartGone(dart,image,offset)).length;
@@ -680,12 +680,12 @@ function observe(image,w,h) {
       detectStatus('Scheibe noch belegt oder Bild verändert · zum Abbrechen erneut tippen','waiting');
       return;
     }
-    if(awaitingClear || Scoreboard.locked()){
+    if(awaitingClear || (!hub.testing&&Scoreboard.locked())){
       detectStatus('Darts entfernen · Kamera wartet auf freie Scheibe','waiting');
       return;
     }
   }
-  if(Scoreboard.locked() || !motionWindow)return;
+  if((!hub.testing&&Scoreboard.locked()) || !motionWindow)return;
   if(changed?.length!==w*h){
     changed=new Uint8Array(w*h);
     novel=new Uint8Array(w*h);
@@ -759,7 +759,7 @@ function observe(image,w,h) {
   tracked.push(sampleDart(shape,image,boardPoint));
   motionWindow=0;
   reference=image;lastPoint=stable;candidate=null;
-  if(Scoreboard.locked())detectStatus('Aufnahme abgeschlossen · Darts entfernen','waiting');
+  if((!hub.testing&&Scoreboard.locked()))detectStatus('Aufnahme abgeschlossen · Darts entfernen','waiting');
   else detectStatus('Dart erkannt · '+label+(review?' · '+review:''),review?'review':'hit');
 }
 

@@ -61,8 +61,10 @@ if(readOnly){
   }
   function navigate(target,write=true){
     if(!views.has(target))target='home';
+    if(target==='result'&&window.Scoreboard.game.winner===null)target='match';
     if(target!=='match')setFocus(false);
     const changed=view!==target;
+    document.querySelectorAll('dialog[open]:not(#check-dart)').forEach(d=>d.close());
     view=target;
     document.body.dataset.view=target;
     for(const [name,section] of views)section.hidden=name!==target;
@@ -97,21 +99,23 @@ if(readOnly){
     navigate('setup');
     byId('start').focus();
   }
-  byId('quick-start').onclick=()=>{
-    byId('start').value='501';
-    navigate('setup');
-    byId('settings').requestSubmit();
-  };
   document.querySelectorAll('[data-preset]').forEach(tile=>tile.onclick=()=>preset(tile.dataset.preset));
-  const cameraLabels={idle:'Kamera einrichten',setup:'Kalibrierung',ready:'Erkennung bereit',hit:'Dart erkannt',
-    review:'Treffer prüfen',waiting:'Darts entfernen',checking:'Trefferprüfung',error:'Kamera prüfen'};
+  const cameraLabels={idle:'Kamera einrichten',setup:'Kalibrierung',ready:'Kamera bereit',hit:'Dart erkannt',
+    review:'Treffer prüfen',waiting:'Darts entfernen',checking:'Trefferprüfung',error:'Verbindung prüfen'};
   function syncStatus(){
-    const state=statusText.dataset.state||'idle';
+    const secondary=byId('b-camera-state');
+    const status=[statusText,secondary].sort((a,b)=>{
+      const order=['review','error','checking','waiting','hit','ready','setup','idle'];
+      return (order.indexOf(a.dataset.state)+10)%10-(order.indexOf(b.dataset.state)+10)%10
+    })[0];
+    const state=byId('check-dart').open?'review':status.dataset.state||'idle';
     chipStatus.dataset.state=state;
-    chipStatus.querySelector('b').textContent=cameraLabels[state]||cameraLabels.idle;
-    chipStatus.title=statusText.textContent;
+    chipStatus.querySelector('b').textContent=state==='error'&&/unterbrochen|Standbild/.test(status.textContent)?'Verbindung unterbrochen':cameraLabels[state]||cameraLabels.idle;
+    chipStatus.title=status.textContent;
   }
   new MutationObserver(syncStatus).observe(statusText,{attributes:true,childList:true,subtree:true,characterData:true});
+  new MutationObserver(syncStatus).observe(byId('b-camera-state'),{attributes:true,childList:true});
+  new MutationObserver(syncStatus).observe(byId('check-dart'),{attributes:true,attributeFilter:['open']});
   syncStatus();
   motion.checked=storageGet(motionKey)!=='off';
   function syncMotion(){
@@ -140,18 +144,23 @@ if(readOnly){
   }
   function renderHome(){
     const match=window.Scoreboard.game;
-    byId('resume-match').textContent=window.Scoreboard.actions.length&&match.winner===null?'Match fortsetzen':'Match öffnen';
-    matchList(byId('home-matches'),archive,3);
-    const portfolio=archive.filter(item=>(!item.mode||item.mode==='x01')).flatMap(item=>item.stats.filter((_,i)=>profileName.test(item.names[i])));
-    const index=match.config.names.findIndex(name=>profileName.test(name));
-    if(index>=0&&!match.config.mode){
-      const live=DartGame.statistics(match)[index];
-      if(live.darts)portfolio.push(live);
-    }
-    const card=byId('home-record');
-    const record=Math.max(0,...portfolio.map(entry=>entry.high));
-    card.replaceChildren(record?make('strong',record):make('p','Noch keine Aufnahme für Crazyfrog.','empty-state'));
-    if(record)card.append(make('small','Höchste Aufnahme · Crazyfrog'));
+    const resume=byId('resume-match');
+    resume.hidden=match.winner===null&&!window.Scoreboard.actions.length&&!match.config.mode;
+    resume.textContent=match.winner===null?'Partie fortsetzen →':'Ergebnis ansehen →';
+    resume.dataset.route=match.winner===null||match.config.mode==='segment'?'match':'result';
+    resume.href='#'+resume.dataset.route;
+    const area=byId('home-matches'), last=archive[0];
+    area.replaceChildren();
+    if(!last){area.append(make('p','Noch kein Spiel abgeschlossen.','muted'));return;}
+    const link=make('button',undefined,'last');
+    link.onclick=()=>{CrazyStats.focusSession(last.id);navigate('stats')};
+    last.names.forEach((name,i)=>{
+      const s=last.stats[i],row=make('span');
+      row.append(make('b',name),make('strong',last.goals?.[i]??(last.mode==='segment'?s.darts+' Darts':last.legs?.[i]??'–')),make('small',last.mode&&last.mode!=='x01'?last.mode==='segment'?'Training':'Tore':s.darts?number(s.average)+' AVG':'–'));
+      if(last.winner===i)row.className='won';
+      link.append(row)
+    });
+    area.append(link);
   }
   function renderProfile(){
     const matches=archive.filter(item=>(!item.mode||item.mode==='x01')&&item.names.some(name=>profileName.test(name)));

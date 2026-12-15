@@ -1,12 +1,17 @@
 'use strict';
 if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
   const streams=new Map(), clears=new Map(), queue=[];
-  let generation=0,active=[];
+  let testing=false,generation=0,active=[];
   const board=window.Scoreboard;
   const turn=()=>generation+':'+DartGame.key(board.game);
   const now=()=>performance.now();
   const dialog=byId('check-dart');
   const fusion=DartFusion({turn,commit(label,source,position,detail){
+    if(testing){
+      const detailText=detail.readings.map(r=>r.camera+' · '+r.label).join(' / ');
+      window.dispatchEvent(new CustomEvent('camera-trial',{detail:detailText+(detail.reason?' · '+detail.reason:'')}));
+      return true;
+    }
     if(board.locked())return false;
     const readings=detail.readings.map(({camera,label,position,error})=>({camera,label,position,error}));
     const meta={origin:'camera',readings,reason:detail.reason,decision:'automatic'};
@@ -25,7 +30,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       const button=document.createElement('button');
       button.type='button';
       button.className='primary';
-      button.textContent=reading.camera+' · '+reading.label+' bestätigen';
+      button.textContent=reading.camera+' · '+reading.label+' · '+DartGame.parseHit(reading.label)?.points+' Punkte · Bestätigen';
       button.onclick=()=>resolve(item,reading.label,reading.position,'confirmed');
       choices.append(button);
     }
@@ -64,11 +69,16 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     fusion.reset();
   }
   function advance(){
-    if(queue.length||fusion.waiting()||!board.locked()||!active.length)return;
+    if(testing||queue.length||fusion.waiting()||!board.locked()||!active.length)return;
     if(active.every(id=>clears.get(id)===turn())&&board.advance())reset();
   }
   window.DuoDarts={
     turn,reset,
+    get testing(){return testing},
+    test(on){
+      if(on&&(queue.length||fusion.waiting()))return false;
+      reset();testing=on;return true;
+    },
     feed(id,ready){
       streams.set(id,{ready,at:now()});
       if(!ready)clears.delete(id);
