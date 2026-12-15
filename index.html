@@ -122,7 +122,7 @@ Spieler 2</textarea></label>
     <p id="settings-status" role="status"></p>
   </form>
 </section>
-  <section class="panel motion-panel"><h2>Anzeige</h2><label class="toggle"><input id="motion" type="checkbox" checked> Treffer- und Matchanimationen</label><p class="muted">Die Einstellung für reduzierte Bewegung deines Geräts wird berücksichtigt.</p></section>
+  <div class="actions"><a href="admin.html" target="_blank" rel="noopener" class="button">Adminbereich ↗</a><button type="button" id="usage-choice" hidden></button></div><section class="panel motion-panel"><h2>Anzeige</h2><label class="toggle"><input id="motion" type="checkbox" checked> Treffer- und Matchanimationen</label><p class="muted">Die Einstellung für reduzierte Bewegung deines Geräts wird berücksichtigt.</p></section>
 </section>
 <section class="view training-view" data-screen="training" aria-labelledby="training-title" hidden>
   <div class="screen-heading"><h1 id="training-title">Training</h1></div>
@@ -270,5 +270,9 @@ Gast</textarea></label>
   </form>
   <button type="button" class="secondary" id="check-dismiss">Verwerfen</button>
 </dialog>
-<script defer src="design.js?v=13.1"></script></body>
+<script defer src="design.js?v=13.1"></script><dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
+<p>Für die Nutzungsstatistik senden wir Aufrufe, Spielstarts, Matchsiege und die Anzahl gebuchter Darts nach Eingabeart an Supabase. Eine zufällige Kennung pro Aufruf meldet aktive Sitzungen. Dabei fallen technische Verbindungsdaten wie die IP-Adresse an.</p>
+<p>Keine Spielernamen, Kamerabilder oder Trefferpositionen. Die Auswahl bleibt auf diesem Gerät gespeichert. Du kannst sie in den Einstellungen ändern. Spielen geht auch ohne Statistik.</p>
+<div class="actions"><button id="usage-off">Ablehnen</button><button id="usage-on">Zustimmen</button></div></dialog>
+<script defer src="verbindung.js"></script><script defer src="zugriff.js"></script><script defer src="nutzung.js"></script></body>
 </html>

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · CRAZYFROG DARTS</title>
+<link rel="stylesheet" href="style.css?v=13.1">
+<style>
+main{width:min(94%,1060px);margin:4vh auto}header a:last-child{font-family:Space}
+#signin{max-width:460px;margin:9vh auto}main h1{margin-bottom:20px}
+#overview{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}
+#overview strong{display:block;font:700 56px Barlow}#overview div:first-child strong{color:var(--lime)}
+#columns{display:grid;grid-template-columns:1.55fr 1fr;gap:14px}
+#graph{display:flex;gap:5px;height:176px;align-items:end}
+#graph div{height:100%;display:flex;flex:1;align-items:center;justify-content:end;flex-direction:column;font-size:13px}
+#graph i{display:block;width:min(36px,90%);background:var(--lime);border-radius:5px 5px 0 0;margin:6px 0}
+#graph small{font-size:11px}#notice{color:var(--warn);margin:15px 0}
+.row{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px}
+.row+.row{margin-top:10px}.row b{font:700 26px Barlow}.topbar{position:static}details{margin-top:20px}
+@media(max-width:850px){#columns{grid-template-columns:1fr}#overview{grid-template-columns:1fr 1fr}#overview .panel{padding:13px}#graph{gap:2px}}
+</style></head>
+<body data-view="home">
+<header class="topbar"><a href="./#home" class="brand"><img src="frog-mark.png" width="32" alt=""><span>CRAZYFROG<span class="brand-darts">DARTS</span></span></a><a href="./#home">← Home</a></header>
+<main>
+<p role="status" id="notice"></p>
+<section class="panel" id="signin"><small>CRAZYFROG DARTS</small><h1>Adminbereich</h1>
+<form method="post" id="login" hidden><label>E-Mail<input id="email" type="email" required autocomplete="username"></label><label>Passwort<input type="password" id="password" required autocomplete="current-password"></label><button class="primary">Anmelden</button></form>
+<p id="setup">Noch nicht eingerichtet. Verbinde die App über verbindung.js mit deinem Supabase-Projekt und richte den Adminzugang ein.</p></section>
+<section id="dashboard" hidden>
+<div class="screen-heading"><h1>Nutzung</h1><div class="actions"><button id="refresh">Aktualisieren</button><button id="logout">Abmelden</button></div></div>
+<div class="screen-heading"><div id="ranges" class="actions"><button data-days="1">Heute</button><button data-days="7">7 Tage</button><button data-days="30">30 Tage</button></div><small id="stamp"></small></div>
+<div id="overview"></div>
+<div id="columns"><section class="panel"><h2>App-Aufrufe</h2><div id="graph"></div><p class="muted" id="latest"></p></section>
+<section class="panel"><h2>Gestartete Spiele</h2><div id="modes"></div></section>
+<section class="panel"><h2>Darts nach Eingabeart</h2><div id="sources"></div></section>
+<section class="panel"><h2>Zählweise</h2><p class="muted">Nur mit Zustimmung. Aktiv bedeutet eine Meldung innerhalb von zwei Minuten. Neuladen zählt erneut. Ein Aufruf entspricht keiner eindeutigen Person.</p></section></div>
+<details><summary>Tageswerte ansehen</summary><div class="table-wrap"><table><thead><tr><th>Datum</th><th>Aufrufe</th><th>Spielstarts</th><th>Darts</th></tr></thead><tbody id="rows"></tbody></table></div></details>
+</section></main>
+<script src="verbindung.js"></script><script src="zugriff.js"></script><script src="admin.js"></script></body></html>
