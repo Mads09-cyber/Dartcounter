@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#090d14">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body data-view="home">
 <div class="shell">
@@ -159,7 +159,7 @@ Gast</textarea></label>
   </section>
 </section>
 <section class="view camera-view" data-screen="camera" aria-labelledby="camera-title" hidden>
-  <div class="screen-heading"><h1 id="camera-title">Kamera & Kalibrierung</h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
+  <div class="screen-heading"><h1 id="camera-title">Kamera & Kalibrierung <small class="muted">v12</small></h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
 <section id="pairing-panel" class="panel">
   <h2>Kameras koppeln</h2>
   <label>Adresse des Verbindungsdienstes <input id="signal-url" type="url" placeholder="https://dart-signal.example"></label>
@@ -246,22 +246,30 @@ Gast</textarea></label>
   <h1>CRAZYFROG · Kamerahandy</h1>
   <label>Verbindungsdienst <input id="sender-service" type="url"></label>
   <label>Kopplungscode <input id="sender-code" inputmode="numeric" maxlength="7"></label>
+  <label>Bildqualität
+    <select id="sender-quality">
+      <option value="1080">Full HD · 1080p</option>
+      <option value="720">HD · 720p</option>
+      <option value="540">Sparmodus · 540p</option>
+    </select>
+  </label>
+  <p class="muted" id="capture-size">Vor dem Kalibrieren auswählen. Bei stockendem Bild HD testen.</p>
   <div class="actions"><button id="sender-start">Kamera starten</button><button id="sender-forget">Kopplung auf diesem Handy vergessen</button></div>
   <p id="sender-state" role="status"></p>
   <video id="sender-preview" playsinline muted></video>
 </section>
-<script defer src="vision.js?v=11"></script>
-<script defer src="football.js?v=11"></script>
-<script defer src="game.js?v=11"></script>
-<script defer src="training-board.js?v=11"></script>
-<script defer src="score.js?v=11"></script>
-<script defer src="fusion.js?v=11"></script>
-<script defer src="duo.js?v=11"></script>
-<script defer src="camera.js?v=11"></script>
-<script defer src="pairing.js?v=11"></script>
-<script defer src="stats-data.js?v=11"></script>
-<script defer src="stats-ui.js?v=11"></script>
-<script defer src="ui.js?v=11"></script>
+<script defer src="vision.js?v=12"></script>
+<script defer src="football.js?v=12"></script>
+<script defer src="game.js?v=12"></script>
+<script defer src="training-board.js?v=12"></script>
+<script defer src="score.js?v=12"></script>
+<script defer src="fusion.js?v=12"></script>
+<script defer src="duo.js?v=12"></script>
+<script defer src="camera.js?v=12"></script>
+<script defer src="pairing.js?v=12"></script>
+<script defer src="stats-data.js?v=12"></script>
+<script defer src="stats-ui.js?v=12"></script>
+<script defer src="ui.js?v=12"></script>
 <dialog id="check-dart" aria-labelledby="check-reason">
   <h2 id="check-reason">Treffer prüfen</h2>
   <div class="actions" id="check-choices"></div>

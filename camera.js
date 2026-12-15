@@ -6,6 +6,38 @@ const first=id==='A';
 const byId=name=>document.getElementById((first?'':'b-')+name);
 const hub=window.DuoDarts;
 const caption=byId('slot-caption');
+const diagnostics=document.createElement('p');
+diagnostics.className='muted';
+caption.after(diagnostics);
+let sampleStart=0,frames=0,boardInfo='';
+function updateDiagnostics(now){
+  frames++;
+  if(sampleStart&&now-sampleStart<1200)return;
+  const rate=sampleStart?' · '+Math.round(frames*1000/(now-sampleStart))+' Analysen/s':'';
+  sampleStart=now;
+  frames=0;
+  diagnostics.textContent='Empfang '+video.videoWidth+' × '+video.videoHeight+
+    ' · Analyse '+raw.width+' × '+raw.height+rate+boardInfo;
+}
+function describeBoard(){
+  const diameters=[];
+  let cropped=false;
+  for(let i=0;i<36;i++){
+    const angle=Math.PI*i/36;
+    const dx=Math.cos(angle)*170,dy=Math.sin(angle)*170;
+    const a=fit.project(dx,dy), b=fit.project(-dx,-dy);
+    diameters.push(Math.hypot(a[0]-b[0],a[1]-b[1]));
+    for(const [x,y] of [a,b]){
+      if(x<0||x>=raw.width||y<0||y>=raw.height)cropped=true;
+    }
+  }
+  const span=Math.round(Math.min(...diameters));
+  const largest=Math.max(...fit.residuals);
+  const tip=cropped?'Doppelring angeschnitten · Kamera neu ausrichten':
+    largest>2?'Markierungen nachprüfen':span<400?'Wenn möglich, Scheibe größer abbilden':'';
+  return ' · Doppelring mind. '+span+' px breit · größte Punktabweichung '+
+    largest.toFixed(1)+' mm'+(tip?' · '+tip:'');
+}
 let deviceKey=null, loadedCalibration=false, preferences={}, onset=0, shotTurn=null;
 function saved(){
   try{return deviceKey?JSON.parse(localStorage.getItem('crazyfrog-cal-'+deviceKey)||'{}'):{};}catch{return {};}
@@ -148,6 +180,8 @@ rearmButton.onclick=()=>{
 
 function resetVision() {
   hub.disconnect(id);
+  diagnostics.textContent=boardInfo='';
+  frames=sampleStart=0;
   geometry=null;
   quietBeforeArm=driftFrames=verifyFrames=0;
   hub.feed(id,false);
@@ -177,7 +211,7 @@ async function show(stream,keepCalibration=false) {
 function acquireCamera(){
   if(!navigator.mediaDevices?.getUserMedia)throw Error('Kamera benötigt HTTPS oder localhost.');
   const deviceId=byId('devices').value;
-  const config={width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30}};
+  const config={width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:24,max:30}};
   if(deviceId)config.deviceId={exact:deviceId};
   else config.facingMode={ideal:'environment'};
   return navigator.mediaDevices.getUserMedia({video:config,audio:false});
@@ -440,6 +474,9 @@ function paintCalibration(){
 byId('calibrate').onclick=()=>{
   if(video.readyState<2||!raw.width){status('Starte zuerst die Kamera.');return;}
   resetVision();
+  const nativeScale=Math.min(1,1920/Math.max(video.videoWidth,video.videoHeight));
+  canvas.width=raw.width=Math.round(video.videoWidth*nativeScale);
+  canvas.height=raw.height=Math.round(video.videoHeight*nativeScale);
   marking=true;
   frozen=document.createElement('canvas');
   frozen.width=raw.width;frozen.height=raw.height;
@@ -509,6 +546,8 @@ function installCalibration(){
   }
   transform=fit.map;inverse=fit.project;uncertainty=fit.rms;
   measuredPixels=mask;
+  boardInfo=describeBoard();
+  sampleStart=0;
   marking=false;frozen=null;calibrationOptions.hidden=true;
   status('Kalibrierung gespeichert. Entferne alle Darts und tippe auf „Leere Scheibe erfassen“.');
   detectStatus('Leere Scheibe erfassen','setup');
@@ -700,7 +739,8 @@ function observe(image,w,h) {
     return Math.hypot(loc[0]-boardPoint[0],loc[1]-boardPoint[1]);
   }));
   const shifted=transform(stable[0]+1,stable[1]+1);
-  const pixelMargin=Math.hypot(shifted[0]-boardPoint[0],shifted[1]-boardPoint[1]);
+  const pixelMargin=Math.hypot(shifted[0]-boardPoint[0],shifted[1]-boardPoint[1])*
+    Math.max(1,w/video.videoWidth,h/video.videoHeight);
   const margin=Math.max(1.4,uncertainty*.85,pixelMargin+scatter);
   const nearWire=wireDistance(...boardPoint)<=margin;
   const nearDart=tracked.some(old=>Math.hypot(old.boardPoint[0]-boardPoint[0],old.boardPoint[1]-boardPoint[1])<Math.max(4,margin*1.6));
@@ -767,8 +807,12 @@ function frame(presented=false){
     detectStatus(awaitingClear?'Livebild zurück. Kamera wartet auf freie Scheibe.':
       empty?'Livebild zurück. Kamera bereit.':'Livebild zurück. Kalibriere die Scheibe.',awaitingClear?'waiting':empty?'ready':'setup');
   }
-  const scale=Math.min(1,1080/Math.max(video.videoWidth,video.videoHeight));
-  const w=Math.round(video.videoWidth*scale),h=Math.round(video.videoHeight*scale);
+  // WebRTC can change resolution mid-game. Keep calibrated coordinates for the same aspect ratio.
+  const scale=Math.min(1,1920/Math.max(video.videoWidth,video.videoHeight));
+  const sameAspect=raw.height&&Math.abs(raw.width/raw.height-video.videoWidth/video.videoHeight)<.005;
+  const keepSize=transform&&sameAspect;
+  const w=keepSize?raw.width:Math.round(video.videoWidth*scale);
+  const h=keepSize?raw.height:Math.round(video.videoHeight*scale);
   if(raw.width!==w || raw.height!==h){
     if(transform){resetVision();loadedCalibration=true;status('Bildformat geändert. Kalibriere die Scheibe erneut.');}
     canvas.width=raw.width=w;canvas.height=raw.height=h;
@@ -788,6 +832,7 @@ function frame(presented=false){
       }catch{}
     }
   }
+  updateDiagnostics(lastFresh);
   pixels.drawImage(video,0,0,w,h);
   if(transform){
     const image=pixels.getImageData(0,0,w,h).data;
@@ -813,7 +858,7 @@ let lastFrame=0;
 if('requestVideoFrameCallback' in video){
   const onVideoFrame=now=>{
     video.requestVideoFrameCallback(onVideoFrame);
-    if(now-lastFrame>=90){lastFrame=now;frame(true);}
+    if(now-lastFrame>=(motionWindow?60:100)){lastFrame=now;frame(true);}
   };
   video.requestVideoFrameCallback(onVideoFrame);
 }
@@ -823,6 +868,8 @@ setInterval(()=>{
 setInterval(()=>{
   if(!video.srcObject || marking || document.hidden || performance.now()-lastFresh<2500)return;
   if(!stalled){
+    diagnostics.textContent='Kein aktuelles Kamerabild';
+    frames=sampleStart=0;
     stalled=true;
     hub.disconnect(id);
     window.dispatchEvent(new CustomEvent('camera-stalled',{detail:id}));

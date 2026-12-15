@@ -44,10 +44,13 @@ function currentUrl(camera,base,code){
   if(code)url.searchParams.set('code',code);
   return url.href;
 }
-async function cameraTrack(){
+function captureOptions(height){
+  return {facingMode:{ideal:'environment'},width:{ideal:Math.round(height*16/9)},
+    height:{ideal:height},frameRate:{ideal:height===1080?30:24,max:30}};
+}
+async function cameraTrack(height=540){
   if(!navigator.mediaDevices?.getUserMedia)throw Error('Kamera benötigt HTTPS.');
-  return navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:960},
-    height:{ideal:540},frameRate:{ideal:24,max:30}},audio:false});
+  return navigator.mediaDevices.getUserMedia({video:captureOptions(height),audio:false});
 }
 function sender(){
   document.body.classList.add('sender-mode');
@@ -55,6 +58,29 @@ function sender(){
   const report=message=>{byId('sender-state').textContent=message;};
   const key='crazyfrog-sender-v1';
   let registration=saved(key), stream, pc, round, busy=false;
+  const quality=byId('sender-quality');
+  const qualityKey='crazyfrog-sender-quality';
+  quality.value=saved(qualityKey,'1080');
+  if(!quality.value)quality.value='1080';
+  let activeQuality=quality.value;
+  const preview=byId('sender-preview');
+  function reportSize(){
+    if(preview.videoWidth)byId('capture-size').textContent='Aufnahme · '+preview.videoWidth+' × '+preview.videoHeight+' px';
+  }
+  preview.addEventListener('resize',reportSize);
+  quality.onchange=async()=>{
+    quality.disabled=true;
+    try{
+      const track=stream?.getVideoTracks()[0];
+      if(track?.readyState==='live')await track.applyConstraints(captureOptions(Number(quality.value)));
+      activeQuality=quality.value;
+      try{store(qualityKey,activeQuality);}catch{}
+      reportSize();
+    }catch{
+      quality.value=activeQuality;
+      byId('capture-size').textContent='Wechsel fehlgeschlagen. Kamera neu starten.';
+    }finally{quality.disabled=false;}
+  };
   const instance=crypto.randomUUID();
   const code=byId('sender-code'), base=byId('sender-service');
   base.value=params.get('service')||registration?.base||'';
@@ -114,14 +140,14 @@ function sender(){
       if(!registration||registration.base!==address)throw Error('Zum ersten Verbinden brauchst du einen Kopplungscode.');
       if(!stream?.getVideoTracks().some(track=>track.readyState==='live'&&!track.muted)){
         const previous=stream;
-        stream=await cameraTrack();
+        stream=await cameraTrack(Number(quality.value));
         if(pc&&previous){
           const outgoing=pc.getSenders().find(item=>item.track?.kind==='video');
           if(outgoing)await outgoing.replaceTrack(stream.getVideoTracks()[0]);
         }
         previous?.getTracks().forEach(track=>track.stop());
       }
-      const preview=byId('sender-preview');preview.srcObject=stream;await preview.play();
+      preview.srcObject=stream;await preview.play();reportSize();
       await poll();
     }catch(error){report(error.message);}
     finally{byId('sender-start').disabled=false;}
@@ -129,6 +155,7 @@ function sender(){
   byId('sender-forget').onclick=()=>{
     registration=null;store(key,null);pc?.close();pc=null;round=null;
     stream?.getTracks().forEach(track=>track.stop());stream=null;byId('sender-preview').srcObject=null;
+    byId('capture-size').textContent='Kamera getrennt';
     report('Kopplung auf diesem Handy entfernt.');
   };
   document.addEventListener('visibilitychange',()=>{
