@@ -15,6 +15,7 @@ main{width:min(94%,1060px);margin:4vh auto}header a:last-child{font-family:Space
 .row{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px}
 .row+.row{margin-top:10px}.row b{font:700 26px Barlow}.topbar{position:static}details{margin-top:20px}
 @media(max-width:850px){#columns{grid-template-columns:1fr}#overview{grid-template-columns:1fr 1fr}#overview .panel{padding:13px}#graph{gap:2px}}
+.device{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;border-top:1px solid var(--line);padding:14px 0}.device small{display:block}.denied,#device-msg{color:var(--warn)}.online{color:var(--green)}#new-code{color:var(--lime);font:700 28px Space;user-select:all}#add-device input{flex:1 1 190px;margin:0}#add-device button{margin:0}#device-panel{margin:20px 0}#device-panel .device button{font-size:14px}
 </style></head>
 <body data-view="home">
 <header class="topbar"><a href="./#home" class="brand"><img src="frog-mark.png" width="32" alt=""><span>CRAZYFROG<span class="brand-darts">DARTS</span></span></a><a href="./#home">← Home</a></header>
@@ -24,8 +25,13 @@ main{width:min(94%,1060px);margin:4vh auto}header a:last-child{font-family:Space
 <form method="post" id="login" hidden><label>E-Mail<input id="email" type="email" required autocomplete="username"></label><label>Passwort<input type="password" id="password" required autocomplete="current-password"></label><button class="primary">Anmelden</button></form>
 <p id="setup">Noch nicht eingerichtet. Verbinde die App über verbindung.js mit deinem Supabase-Projekt und richte den Adminzugang ein.</p></section>
 <section id="dashboard" hidden>
-<div class="screen-heading"><h1>Nutzung</h1><div class="actions"><button id="refresh">Aktualisieren</button><button id="logout">Abmelden</button></div></div>
+<div class="screen-heading"><h1>Adminbereich</h1><div class="actions"><button id="refresh">Aktualisieren</button><button id="logout">Abmelden</button></div></div>
 <div class="screen-heading"><div id="ranges" class="actions"><button data-days="1">Heute</button><button data-days="7">7 Tage</button><button data-days="30">30 Tage</button></div><small id="stamp"></small></div>
+<section class="panel" id="device-panel"><h2>Gerätezugriff</h2>
+<form id="add-device" class="actions"><input id="nickname" aria-label="Gerätename" maxlength="42" required placeholder="Gerätename, z. B. iPad Wohnzimmer"><button class="primary">Einmalcode erstellen</button></form>
+<div id="issued" hidden><div class="actions"><b id="new-code"></b><button id="copy-code">Kopieren</button></div><small>10 Minuten gültig · Nur auf dem gewünschten Gerät eingeben.</small></div>
+<p role="status" id="device-msg"></p><div id="devices"></div>
+<small>Sperren ist umkehrbar. Nach dem Entfernen braucht das Gerät einen neuen Code. Geräte prüfen ihren Zugriff alle 20 Sekunden.</small></section>
 <div id="overview"></div>
 <div id="columns"><section class="panel"><h2>App-Aufrufe</h2><div id="graph"></div><p class="muted" id="latest"></p></section>
 <section class="panel"><h2>Gestartete Spiele</h2><div id="modes"></div></section>
@@ -33,4 +39,4 @@ main{width:min(94%,1060px);margin:4vh auto}header a:last-child{font-family:Space
 <section class="panel"><h2>Zählweise</h2><p class="muted">Nur mit Zustimmung. Aktiv bedeutet eine Meldung innerhalb von zwei Minuten. Neuladen zählt erneut. Ein Aufruf entspricht keiner eindeutigen Person.</p></section></div>
 <details><summary>Tageswerte ansehen</summary><div class="table-wrap"><table><thead><tr><th>Datum</th><th>Aufrufe</th><th>Spielstarts</th><th>Darts</th></tr></thead><tbody id="rows"></tbody></table></div></details>
 </section></main>
-<script src="verbindung.js"></script><script src="zugriff.js"></script><script src="admin.js"></script></body></html>
+<script src="verbindung.js"></script><script src="zugriff.js"></script><script src="admin.js?v=15"></script></body></html>

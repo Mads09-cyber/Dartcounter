@@ -7,7 +7,7 @@
    clearTimeout(timer);
    if(!sid||(!pending.length&&document.hidden))return;
    const events=pending.splice(0,40);
-   frogRequest('/rest/v1/rpc/frog_send',{sid,events},null,leaving).catch(()=>{});
+   window.sendUsage(sid,events,leaving).catch(()=>{});
  }
  function enable(value){
    clearInterval(pulse);clearTimeout(timer);pending=[];sid=null;

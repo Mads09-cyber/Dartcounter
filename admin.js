@@ -30,7 +30,51 @@
     const row=el('tr','');[date(day),t.open||0,(t.x01||0)+(t.segment||0)+(t.football||0),t.dart||0].forEach(v=>row.append(el('td',v)));return row
   }));
  }
+ let seq=0,mutating=false,codeTimer,issuedID;
+ function eraseInvite(){issuedID=null;clearTimeout(codeTimer);$('issued').hidden=true;$('new-code').textContent=''}
+ function showDevices(devices){
+  const list=$('devices');list.replaceChildren();
+  if(!devices.length)list.append(el('p','Noch keine Geräte freigegeben.','muted'));
+  for(const d of devices){
+   const row=el('div','','device'),info=el('div',''),buttons=el('div','','actions');
+   info.append(el('b',d.name+' · '+d.id.slice(0,6)));
+   const online=Date.now()-Date.parse(d.seen)<50000;
+   info.append(el('small',d.expires?'Code gültig bis '+time(d.expires):d.blocked?'Gesperrt':(online?'Online · ':'Zuletzt · ')+time(d.seen),d.blocked?'denied':online&&!d.expires?'online':''));
+   function action(title,op,question){
+    const button=el('button',title);button.type='button';
+    button.onclick=()=>{if(!question||confirm(d.name+' · '+d.id.slice(0,6)+'\n'+question))manage(op,d.id)};
+    buttons.append(button);
+   }
+   if(!d.expires){
+    if(d.blocked)action('Freigeben','allow');
+    else action('Sperren','block','Zugriff jetzt sperren? Die offene App wird bei der nächsten Prüfung geschlossen.');
+   }
+   action(d.expires?'Code löschen':'Entfernen','delete','Zugang dauerhaft entfernen? Danach ist ein neuer Code nötig.');
+   row.append(info,buttons);list.append(row);
+  }
+ }
+ async function manage(op='list',device=null,nickname=null){
+   if(!token||mutating)return;
+   const current=++seq,rev=generation;
+   mutating=op!=='list';
+   try{
+     const data=await frogRequest('/rest/v1/rpc/frog_manage',{op,device,nickname},token);
+     if(rev!==generation||current!==seq)return;
+     showDevices(data.devices);
+     $('device-msg').textContent=op==='block'?'Gesperrt.':op==='allow'?'Zugang wieder aktiv.':'';
+     if(issuedID&&!data.devices.some(d=>d.id===issuedID&&d.expires))eraseInvite();
+     if(data.code){
+       eraseInvite();issuedID=data.issued_id;$('nickname').value='';$('issued').hidden=false;
+       $('new-code').textContent=data.code.match(/.{4}/g).join('-');
+       codeTimer=setTimeout(eraseInvite,600000);
+     }
+   }catch{if(generation===rev&&seq===current)$('device-msg').textContent='Geräte nicht aktualisiert. SQL-Update und Verbindung prüfen.'}
+   finally{if(seq===current)mutating=false}
+ }
+ $('add-device').onsubmit=e=>{e.preventDefault();const value=$('nickname').value.trim();if(value)manage('invite',null,value)};
+ $('copy-code').onclick=async()=>{try{await navigator.clipboard.writeText($('new-code').textContent);$('device-msg').textContent='Code kopiert.'}catch{$('device-msg').textContent='Code gedrückt halten und kopieren.'}};
  function clear(message=''){
+  seq++;mutating=false;eraseInvite();$("devices").replaceChildren();$("nickname").value="";$("device-msg").textContent="";
   generation++;clearInterval(interval);clearTimeout(expiry);
   const old=token;token=null;report=null;
   $('dashboard').hidden=true;$('signin').hidden=false;$('notice').textContent=message;
@@ -43,7 +87,7 @@
   try{
    const data=await frogRequest('/rest/v1/rpc/frog_report',{},token);
    if(rev!==generation)return;
-   report=data;draw();$('notice').textContent='';
+   report=data;draw();manage();$('notice').textContent='';
    $('dashboard').hidden=false;$('signin').hidden=true;$('stamp').textContent='Stand · '+time(Date.now())+' Uhr · Berlin';
   }catch(e){
    if(rev!==generation)return;
