@@ -58,7 +58,7 @@ function nativeState(active,frozen=false){
   nativeFeed.title=frozen?'Kein neuer Videoframe':'Direktes Kamera-Livebild '+id;
 }
 const raw=document.createElement('canvas'), pixels=raw.getContext('2d',{willReadFrequently:true});
-const {fitBoard,wireDistance,score}=Darts;
+const {fitBoard,wireDistance,score,readBoardColors,checkHitColor}=Darts;
 const sectors=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
 const ray=(index,r)=>[r*Math.sin((index+.5)*Math.PI/10),-r*Math.cos((index+.5)*Math.PI/10)];
 const anchors=[...['Äußerer Doppeldraht','Äußerer Tripledraht'].flatMap((ring,k)=>[0,5,10,15].map(i=>({
@@ -149,7 +149,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.4';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.5';
   },
   heartbeat(ready,recovered){
     phoneImages++;
@@ -221,7 +221,7 @@ function detectStatus(message,state='idle'){
 detectStatus('Treffererkennung wartet auf Kamera und leere Referenz.');
 let movingFrames=0, clearFrames=0, clearSince=0, motionWindow=0, measuredPixels=[], inverse=null;
 let localStream, peer, points=[], transform, marking=false;
-let empty, reference, previous, quiet=0, candidate, lastPoint;
+let empty, reference, boardColors, previous, quiet=0, candidate, lastPoint;
 let lastTime=-1, awaitingClear=false, rearmRequested=null, canSetEmptyReference=false, tracked=[];
 let clearTurn=null, clearConfirmed=false, removedThisTurn=false, lastClearReport=-Infinity;
 const referenceMismatch='Referenz passt nicht · wenn die Scheibe leer ist, bestätige das neue Bild';
@@ -237,7 +237,7 @@ function disposeWorker(){
 }
 function searchDart(change,w,h,threshold,direction,options){
   if(!visionWorker){
-    visionWorker=new Worker('vision-worker.js?v=16.2');
+    visionWorker=new Worker('vision-worker.js?v=16.5');
     visionWorker.onmessage=({data})=>{
       const pending=workerPending;
       if(!pending||data.request!==pending.request)return;
@@ -760,6 +760,7 @@ byId('direction').addEventListener('change',save);
 sensitivity.addEventListener('change',save);
 function setReference(image){
   empty=image;reference=image;tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
+  boardColors=readBoardColors(image,raw.width,raw.height,inverse);
   rearmButton.textContent=defaultRearmLabel();
   lastPoint=null;candidate=null;clearFrames=0;motionWindow=0;clearConfirmed=false;
   rearmButton.hidden=false;
@@ -1055,24 +1056,26 @@ async function observe(image,w,h,epoch) {
   if(candidate.length<(robust||shape.partial?4:3)){detectStatus('Treffer wird geprüft','checking');return;}
   const median=axis=>candidate.map(p=>p[axis]).sort((a,b)=>a-b)[Math.floor(candidate.length/2)];
   const stable=[median(0),median(1)];
-  const boardPoint=transform(...stable);
-  const hit=score(...boardPoint);
-  if(!hit[0] && Math.hypot(...boardPoint)>190){
+  const measuredPoint=transform(...stable);
+  if(Math.hypot(...measuredPoint)>190){
     detectStatus('Spitze außerhalb der kalibrierten Scheibe. Prüfe Richtung und Kalibrierpunkte.');
     candidate=null;
     return;
   }
   const scatter=Math.max(...candidate.map(p=>{
     const loc=transform(...p);
-    return Math.hypot(loc[0]-boardPoint[0],loc[1]-boardPoint[1]);
+    return Math.hypot(loc[0]-measuredPoint[0],loc[1]-measuredPoint[1]);
   }));
   const imageRadius=Math.max(1,Math.min(3,shape.frontWidth*.45));
   const projectedOffsets=[[imageRadius,imageRadius],[imageRadius,-imageRadius]].map(([dx,dy])=>
     transform(stable[0]+dx,stable[1]+dy));
-  const pixelMargin=Math.max(...projectedOffsets.map(([x,y])=>Math.hypot(x-boardPoint[0],y-boardPoint[1])))*
+  const pixelMargin=Math.max(...projectedOffsets.map(([x,y])=>Math.hypot(x-measuredPoint[0],y-measuredPoint[1])))*
     Math.max(1,w/video.videoWidth,h/video.videoHeight);
   const margin=Math.max(shape.partial?3.5:1.4,Math.hypot(uncertainty,pixelMargin,scatter));
-  const nearWire=wireDistance(...boardPoint)<=margin;
+  const nearWire=wireDistance(...measuredPoint)<=margin;
+  const boardPoint=nearWire&&!shape.partial?checkHitColor(empty,w,h,stable,measuredPoint,margin,boardColors):measuredPoint;
+  const usedColor=boardPoint!==measuredPoint;
+  const hit=score(...boardPoint);
   const nearDart=tracked.some(old=>Math.hypot(old.boardPoint[0]-boardPoint[0],old.boardPoint[1]-boardPoint[1])<Math.max(4,margin*1.6));
   const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
   // Flag soft, dark-only changes for review after the visit.
@@ -1085,12 +1088,13 @@ async function observe(image,w,h,epoch) {
   }
   const shadow=darker>shape.pixels.length*.9&&peak<Math.max(45,threshold*2);
   const review=shape.partial?'Spitze teilweise verdeckt':shadow?'Möglicher Schatten':
-    nearWire?'Nahe am Draht':nearDart?'Darts sehr dicht':shape.length<11?'Wenig Bildinformation':hit[0]===0?'Fehlwurf prüfen':'';
+    usedColor?'Nahe am Draht · Farbhinweis genutzt':nearWire?'Nahe am Draht':
+    nearDart?'Darts sehr dicht':shape.length<11?'Wenig Bildinformation':hit[0]===0?'Fehlwurf prüfen':'';
   hub.hit(id,{turn:shotTurn,start:onset,label,point:boardPoint,position:boardPoint,error:margin,
     partial:Boolean(shape.partial),review});
   tracked.push(sampleDart(shape,image,boardPoint,reference));
   motionWindow=0;
-  reference=image;lastPoint=stable;candidate=null;
+  reference=image;lastPoint=usedColor?inverse(...boardPoint):stable;candidate=null;
   if((!hub.testing&&turnLocked()))detectStatus('Aufnahme abgeschlossen · Darts entfernen','waiting');
   else detectStatus('Dart erkannt · '+label,'hit');
 }

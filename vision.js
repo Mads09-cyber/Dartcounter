@@ -58,6 +58,75 @@
     const angular=Math.abs(theta-(Math.round(theta/interval-.5)+.5)*interval);
     return Math.min(ring,r*Math.sin(angular));
   }
+  function boardColor(image,width,height,x,y){
+    x=Math.round(x);y=Math.round(y);
+    if(x<0||x>=width||y<0||y>=height)return null;
+    const i=4*(y*width+x);
+    const r=image[i],g=image[i+1],b=image[i+2];
+    const light=r+g+b, norm=Math.max(100,light);
+    return [(r-g)/norm,(g-b)/norm,.45*light/765];
+  }
+  function readBoardColors(image,width,height,project){
+    const samples=new Map();
+    const sample=(x,y)=>{
+      const color=boardColor(image,width,height,...project(x,y));
+      if(!color)return;
+      const label=score(x,y)[1];
+      if(!samples.has(label))samples.set(label,[]);
+      samples.get(label).push(color);
+    };
+    for(let i=0;i<20;i++){
+      for(const offset of [-.045,0,.045]){
+        const angle=i*Math.PI/10+offset;
+        for(const radius of [59,140,102,104,165,167]){
+          sample(Math.sin(angle)*radius,-Math.cos(angle)*radius);
+        }
+      }
+    }
+    for(let i=0;i<8;i++){
+      const angle=i*Math.PI/4;
+      for(const radius of [3,11])sample(Math.sin(angle)*radius,Math.cos(angle)*radius);
+    }
+    const colors=new Map();
+    for(const [label,values] of samples){
+      if(values.length<4)continue;
+      const median=[0,1,2].map(c=>values.map(v=>v[c]).sort((a,b)=>a-b)[Math.floor(values.length/2)]);
+      if(values.filter(color=>colorDistance(color,median)<.075).length>=values.length*.75)colors.set(label,median);
+    }
+    return colors;
+  }
+  function colorDistance(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);}
+  function checkHitColor(image,width,height,tip,point,margin,colors){
+    if(!colors)return point;
+    const limit=Math.min(3,margin);
+    const original=score(...point);
+    if(!original[0]||wireDistance(...point)>limit||!colors.has(original[1]))return point;
+    const choices=new Map([[original[1],{point,distance:0}]]);
+    for(let x=-limit;x<=limit;x+=.5)for(let y=-limit;y<=limit;y+=.5){
+      const distance=Math.hypot(x,y);
+      if(distance>limit)continue;
+      const option=[point[0]+x,point[1]+y];
+      const [points,label]=score(...option);
+      if(points&&(!choices.has(label)||distance<choices.get(label).distance))choices.set(label,{point:option,distance});
+    }
+    // At crossings and on unusual boards, all plausible fields must have a usable sample.
+    if(choices.size<2||[...choices.keys()].some(label=>!colors.has(label)))return point;
+    const votes=new Map();
+    for(const [dx,dy] of [[0,0],[-1,0],[1,0],[0,-1],[0,1]]){
+      const color=boardColor(image,width,height,tip[0]+dx,tip[1]+dy);
+      if(!color)continue;
+      const matches=[...choices.keys()].map(label=>[label,colorDistance(color,colors.get(label))])
+        .sort((a,b)=>a[1]-b[1]);
+      const [[label,distance],[,runnerUp]]=matches;
+      if(distance<.08&&runnerUp-distance>.055){
+        votes.set(label,(votes.get(label)||0)+(dx===0&&dy===0?2:1));
+      }
+    }
+    for(const [label,count] of votes){
+      if(label!==original[1]&&count>=4)return choices.get(label).point;
+    }
+    return point;
+  }
   function regions(change,width,height,threshold,minPixels) {
     const todo=new Int32Array(change.length);
     const found=[];
@@ -217,7 +286,7 @@
   function next(game) {
     return game.won || !game.turn.length ? game : {...game,player:1-game.player,turn:[],bust:false};
   }
-  const api={calibrate,fitBoard,wireDistance,score,tip,findDart,positionAlong,initial,put,next};
+  const api={calibrate,fitBoard,wireDistance,score,readBoardColors,checkHitColor,tip,findDart,positionAlong,initial,put,next};
   if(typeof module!=='undefined') module.exports=api;
   else root.Darts=api;
 })(globalThis);

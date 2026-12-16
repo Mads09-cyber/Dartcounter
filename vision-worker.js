@@ -1,6 +1,6 @@
 'use strict';
 // Heavy connected-component search stays off the browser UI thread.
-importScripts('vision.js?v=16.2');
+importScripts('vision.js?v=16.5');
 self.onmessage=({data})=>{
   const {request,change,width,height,threshold,direction,options}=data;
   try{
