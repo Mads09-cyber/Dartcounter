@@ -25,7 +25,7 @@ window.FrogPhone=(()=>{
      send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
    }
    function closeRun(){
-     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 16.3';
+     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 16.4';
    }
    const hub={
      get running(){return !!run;},get testing(){return ctx.test;},

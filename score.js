@@ -68,9 +68,16 @@ function add(label,source='manuell',position,detection={origin:'manual'}){
   if(locked()){entryStatus('Beende die Aufnahme oder tippe auf einen Dart, um ihn zu korrigieren.');return false;}
   return commit([...actions,{type:'hit',key:DartGame.key(game),label:hit.label,source,id:crypto.randomUUID(),position,detection,...actionMeta()}], '', 'hit');
 }
-function advance(){
+function advance(automatic=false){
   if(!game.hits.length || game.winner!==null)return false;
-  return commit([...actions,{type:'end',key:DartGame.key(game),at:new Date().toISOString()}],'','end');
+  if(!commit([...actions,{type:'end',key:DartGame.key(game),at:new Date().toISOString()}],'','end'))return false;
+  const editor=byId('input-sheet');
+  // An existing dart is edited by ID. An unassigned entry must stay with its old visit.
+  if(automatic&&editor?.open&&!selected){
+    byId('hit').value='';
+    editor.close();
+  }
+  return true;
 }
 function make(tag,content,className){
   const element=document.createElement(tag);

@@ -31,8 +31,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     fusion.reset();
   }
   function advance(){
-    if(testing||finished||fusion.waiting()||!board.game.hits.length||
-      !active.length||byId('input-sheet')?.open)return;
+    if(testing||finished||fusion.waiting()||!board.game.hits.length||!active.length)return;
     const t=turn();
     // Keep a recently ready camera in the check when a hand briefly obscures it.
     const time=now();
@@ -44,9 +43,10 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       return;
     }
     if(board.game.winner!==null){
+      if(byId('input-sheet')?.open)return;
       finished=true;
       window.dispatchEvent(new Event('camera-match-cleared'));
-    }else if(board.advance())reset();
+    }else if(board.advance(true))reset();
   }
   window.DuoDarts={
     turn,reset,

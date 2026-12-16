@@ -149,7 +149,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.3';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.4';
   },
   heartbeat(ready,recovered){
     phoneImages++;
