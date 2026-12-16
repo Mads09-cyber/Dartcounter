@@ -151,11 +151,12 @@ function render(){
   }));
   if(readOnly)return;
   byId('arena-title').textContent=football?'Fußball-Darts':training?'Segmenttraining':'Live-Match';
-  const shown=game.live;
+  const shown=game.live||game.rows.at(-1);
   byId('visit-label').textContent=(game.live?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+(shown?config.names[shown.player]:'');
   const shownHits=shown?.hits||[];
-  byId('review-status').hidden=!locked()||!shownHits.some(awaitingReview);
-  byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>shownHits[i]?chip(shownHits[i],true):make('span','–','dart empty')));
+  const current=Boolean(game.live);
+  byId('review-status').hidden=(current&&!locked())||!shownHits.some(awaitingReview);
+  byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>shownHits[i]?chip(shownHits[i],current):make('span','–','dart empty')));
   byId('visit-total').textContent=shown?.points||0;
   byId('visit-unit').textContent=football?'Tore':training?'Zieltreffer':'Punkte';
   let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';

@@ -40,7 +40,9 @@
           const measured=(partner.rawStart-first.rawStart)*(first.camera==='A'?1:-1);
           lagB=.75*lagB+.25*Math.max(-350,Math.min(350,measured));
         }
-        const best=partner&&partner.error<first.error?partner:first;
+        const sameVisibility=partner&&Boolean(partner.partial)===Boolean(first.partial);
+        const usePartner=partner&&(sameVisibility?partner.error<first.error:!partner.partial);
+        const best=usePartner?partner:first;
         const reason=conflict?'Kameras weichen ab':readings.find(hit=>hit.review)?.review;
         const source='Kamera '+[...cameras].sort().join('+');
         if(commit(best.label,source,best.position,{readings,reason,turn:epoch})){

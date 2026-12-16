@@ -58,7 +58,7 @@ function nativeState(active,frozen=false){
   nativeFeed.title=frozen?'Kein neuer Videoframe':'Direktes Kamera-Livebild '+id;
 }
 const raw=document.createElement('canvas'), pixels=raw.getContext('2d',{willReadFrequently:true});
-const {fitBoard,wireDistance,score,findDart,positionAlong}=Darts;
+const {fitBoard,wireDistance,score}=Darts;
 const sectors=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
 const ray=(index,r)=>[r*Math.sin((index+.5)*Math.PI/10),-r*Math.cos((index+.5)*Math.PI/10)];
 const anchors=[...['Äußerer Doppeldraht','Äußerer Tripledraht'].flatMap((ring,k)=>[0,5,10,15].map(i=>({
@@ -149,7 +149,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.1';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.2';
   },
   heartbeat(ready,recovered){
     phoneImages++;
@@ -162,6 +162,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
   },
   state(text,state){
     if(state==='error')status(text);
+    rearmButton.textContent=text===referenceMismatch?'Leere Scheibe als Referenz setzen':defaultRearmLabel();
     detectStatus(text,state);
   },
   mark(point){lastPoint=point&&inverse?inverse(...point):null;},
@@ -221,7 +222,9 @@ detectStatus('Treffererkennung wartet auf Kamera und leere Referenz.');
 let movingFrames=0, clearFrames=0, clearSince=0, motionWindow=0, measuredPixels=[], inverse=null;
 let localStream, peer, points=[], transform, marking=false;
 let empty, reference, previous, quiet=0, candidate, lastPoint;
-let lastTime=-1, awaitingClear=false, rearmRequested=false, tracked=[];
+let lastTime=-1, awaitingClear=false, rearmRequested=null, canSetEmptyReference=false, tracked=[];
+const referenceMismatch='Referenz passt nicht · wenn die Scheibe leer ist, bestätige das neue Bild';
+const defaultRearmLabel=()=>first?'Scheibe erneut prüfen':'Scheibe B erneut prüfen';
 let recoveryChannel, outgoingSender, captureRequest=null, outgoingRecoveryAt=-Infinity;
 let geometry=null, driftFrames=0, verifyFrames=0;
 let changed,novel;
@@ -231,9 +234,9 @@ function disposeWorker(){
   visionWorker?.terminate();visionWorker=null;
   if(workerPending){const pending=workerPending;workerPending=null;clearTimeout(pending.timer);pending.reject(Error('Analyse zurückgesetzt'));}
 }
-function searchDart(change,w,h,threshold,direction,options,trackMotion){
+function searchDart(change,w,h,threshold,direction,options){
   if(!visionWorker){
-    visionWorker=new Worker('vision-worker.js?v=16.1');
+    visionWorker=new Worker('vision-worker.js?v=16.2');
     visionWorker.onmessage=({data})=>{
       const pending=workerPending;
       if(!pending||data.request!==pending.request)return;
@@ -246,7 +249,7 @@ function searchDart(change,w,h,threshold,direction,options,trackMotion){
     const request=++workerRequest;
     const timer=setTimeout(()=>disposeWorker(),3500);
     workerPending={request,resolve,reject,timer};
-    try{visionWorker.postMessage({request,change,width:w,height:h,threshold,direction,options,trackMotion},
+    try{visionWorker.postMessage({request,change,width:w,height:h,threshold,direction,options},
       [change.buffer,options.novel.buffer]);}
     catch(error){clearTimeout(timer);workerPending=null;reject(error);}
   });
@@ -331,15 +334,13 @@ window.addEventListener('manual-advance',()=>{
 rearmButton.onclick=()=>{
   if(remote?.running){remote.check();return;}
   if(!empty)return;
-  if(rearmRequested){
-    rearmRequested=false;
-    detectStatus('Prüfung abgebrochen. Bisherige Referenz aktiv.');
-    return;
-  }
-  rearmRequested=true;
+  if(rearmRequested==='capture')return;
+  rearmRequested=canSetEmptyReference?'capture':'check';
   clearFrames=0;
   candidate=null;
-  detectStatus('Leere Scheibe wird geprüft · erneut tippen zum Abbrechen','checking');
+  rearmButton.textContent=defaultRearmLabel();
+  detectStatus(rearmRequested==='capture'?'Leere Referenz wird aufgenommen · Scheibe freihalten':
+    'Leere Scheibe wird geprüft','checking');
 };
 
 function resetVision() {
@@ -355,7 +356,8 @@ function resetVision() {
   points=[];transform=null;marking=false;empty=null;reference=null;previous=null;
   frozen=null;fit=null;drag=null;uncertainty=0;calibrationOptions.hidden=true;
   lastPoint=null;candidate=null;lastTime=-1;measuredPixels=[];inverse=null;movingFrames=0;clearFrames=0;motionWindow=0;
-  tracked=[];awaitingClear=false;rearmRequested=false;quiet=0;
+  tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;quiet=0;
+  rearmButton.textContent=defaultRearmLabel();
   rearmButton.hidden=true;
   detectStatus('Treffererkennung wartet auf Kamera und leere Referenz.');
 }
@@ -758,7 +760,8 @@ byId('save-calibration').onclick=()=>{
 byId('direction').addEventListener('change',save);
 sensitivity.addEventListener('change',save);
 function setReference(image){
-  empty=image;reference=image;tracked=[];awaitingClear=false;rearmRequested=false;
+  empty=image;reference=image;tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
+  rearmButton.textContent=defaultRearmLabel();
   lastPoint=null;candidate=null;clearFrames=0;motionWindow=0;
   rearmButton.hidden=false;
 }
@@ -769,6 +772,8 @@ function beginReference(){
   hub.disconnect(id);resetArm();hub.feed(id,false);
   empty=reference=previous=null;tracked=[];lastPoint=candidate=null;
   movingFrames=clearFrames=motionWindow=quiet=noiseFloor=0;
+  awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
+  rearmButton.textContent=defaultRearmLabel();
   rearmButton.hidden=true;
   if(remote?.active&&usePhone.checked&&remote.start({points,w:raw.width,h:raw.height})){
     phoneImages=0;
@@ -875,7 +880,7 @@ function sampleDart(shape,image,boardPoint,background=empty){
     const old=[background[k],background[k+1],background[k+2]];
     const [channel]=[0,1,2].sort((a,b)=>Math.abs(image[k+b]-old[b]-shift[b])-Math.abs(image[k+a]-old[a]-shift[a]));
     // Store two scalar appearances rather than retaining a full frame per dart.
-    fingerprint.push([k+channel,old[channel]-oldShift[channel],image[k+channel]-currentShift[channel]]);
+    fingerprint.push([k+channel,old[channel]-oldShift[channel],image[k+channel]-currentShift[channel],empty[k+channel]]);
   }
   if(fingerprint.length<8&&background!==empty)return sampleDart(shape,image,boardPoint,empty);
   return {boardPoint,point,axis,length,frontWidth,pixels,fingerprint};
@@ -883,41 +888,42 @@ function sampleDart(shape,image,boardPoint,background=empty){
 function dartGone(dart,image,shift){
   if(dart.fingerprint.length<8)return null;
   let restored=0,present=0;
-  const residual=[];
-  for(const [k,before,after] of dart.fingerprint){
+  for(const [k,before,after,emptyValue] of dart.fingerprint){
     const current=image[k]-shift[k%4];
-    const signal=after-before,progress=(current-before)/signal;
-    if(Math.abs(current-before)<=Math.max(14,.46*Math.abs(signal))||progress<.18)restored++;
-    if(progress>=.65&&Math.abs(current-after)<=Math.max(13,.55*Math.abs(signal)))present++;
-    residual.push(Math.abs(current-before)/Math.max(22,Math.abs(signal)));
+    const distanceBefore=Math.abs(current-before),distanceEmpty=Math.abs(current-emptyValue);
+    const distanceAfter=Math.abs(current-after);
+    const backToBefore=distanceBefore<=Math.max(12,.42*Math.abs(after-before));
+    const backToEmpty=distanceEmpty<=Math.max(12,.42*Math.abs(after-emptyValue));
+    if((backToBefore||backToEmpty)&&Math.min(distanceBefore,distanceEmpty)<distanceAfter)restored++;
+    else if(distanceAfter<=Math.max(12,.44*Math.abs(after-before)))present++;
   }
-  residual.sort((a,b)=>a-b);
-  return restored>=dart.fingerprint.length*.64 && present<=dart.fingerprint.length*.23 &&
-    residual[Math.floor(residual.length*.5)]<=.49;
+  if(present>=dart.fingerprint.length*.3)return false;
+  return restored>=dart.fingerprint.length*.62?true:null;
 }
 function clearBoard(image,threshold,w){
   const emptyShift=brightnessOffset(image,empty);
-  let uncertain=false;
+  let restored=0;
   for(const dart of tracked){
     const gone=dartGone(dart,image,emptyShift);
     if(gone===false)return false;
-    if(gone===null)uncertain=true;
+    if(gone)restored++;
   }
-  // Coherent changes across the board still veto a clear (e.g. a hand in view).
   if(areaInMotion(image,empty,emptyShift,Math.max(44,threshold+10),.026))return false;
-  // With no reliable dart signature, fall back to checking the full board:
-  // ignore speckles, but reject groups of strong, neighbouring changes.
-  if(!tracked.length||uncertain){
-    const limit=Math.max(32,threshold+8);
-    let dense=0;
-    for(const i of measuredPixels){
-      if(colorDistance(image,empty,i,emptyShift)<limit)continue;
-      let neighbours=0;
-      for(const delta of [-w,w,-1,1,-w-1,-w+1,w-1,w+1]){
-        if(colorDistance(image,empty,i+delta,emptyShift)>=limit)neighbours++;
-      }
-      if(neighbours>=3&&++dense>=30)return false;
+  // Look for local clusters. Scattered compression artefacts across the
+  // board must not add up to the silhouette of a remaining dart.
+  const allRestored=restored>0&&restored===tracked.length;
+  const limit=Math.max(26,threshold+(allRestored?12:5));
+  const tileColumns=Math.ceil(w/32);
+  const dense=new Uint16Array(tileColumns*Math.ceil(raw.height/32));
+  for(const i of measuredPixels){
+    if(colorDistance(image,empty,i,emptyShift)<limit)continue;
+    let neighbours=0;
+    for(const delta of [-w,w,-1,1,-w-1,-w+1,w-1,w+1]){
+      if(colorDistance(image,empty,i+delta,emptyShift)>=limit)neighbours++;
     }
+    if(neighbours<3)continue;
+    const tile=Math.floor(i/w/32)*tileColumns+Math.floor((i%w)/32);
+    if(++dense[tile]>=(allRestored?16:12))return false;
   }
   return true;
 }
@@ -936,13 +942,14 @@ async function observe(image,w,h,epoch) {
   const minPixels=high?12:robust?27:18;
   const illumination=brightnessOffset(image,previous);
   const still=difference(image,previous,threshold,null,illumination);
-  if(still>=Math.max(8,Math.floor(minPixels*.55))){
+  const motionThreshold=tracked.length?Math.max(6,Math.floor(minPixels*.3)):
+    Math.max(8,Math.floor(minPixels*.55));
+  if(still>=motionThreshold){
     if(!motionWindow){onset=performance.now();shotTurn=hub.turn();}
     motionWindow=22;
   }
   else if(motionWindow)motionWindow--;
-  // Only coherent, large motion blocks the shape search. Persistent tips
-  // are still required across three frames; single noisy pixels cannot score.
+  // Coherent motion blocks the shape search while hands obscure the board.
   const broadMotion=still>measuredPixels.length*.012 &&
     areaInMotion(image,previous,illumination,Math.max(45,threshold+12),.008);
   quiet=broadMotion?0:quiet+1;
@@ -951,10 +958,15 @@ async function observe(image,w,h,epoch) {
   if(quiet===2&&cameraState.textContent.startsWith('Große Bildänderung'))detectStatus('Erkennung bereit','ready');
   if(quiet<(robust?3:2)){candidate=null;clearFrames=0;hub.occupied(id);return;}
   if(tracked.length || awaitingClear || rearmRequested || (!hub.testing&&turnLocked())){
-    if(clearBoard(image,threshold,w)){
+    const takingReference=rearmRequested==='capture';
+    const cleared=takingReference?
+      !areaInMotion(image,previous,illumination,Math.max(25,threshold+4),.004):
+      clearBoard(image,threshold,w);
+    if(cleared){
       const now=performance.now();
       if(!clearFrames++)clearSince=now;
-      if(clearFrames<4||now-clearSince<390)return;
+      if(clearFrames<(takingReference?5:4)||now-clearSince<(takingReference?550:390))return;
+      if(takingReference){geometry=signature(image);save();}
       setReference(image);
       hub.feed(id,true);
       hub.clear(id);
@@ -964,7 +976,11 @@ async function observe(image,w,h,epoch) {
     clearFrames=0;
     hub.occupied(id);
     if(rearmRequested){
-      detectStatus('Scheibe noch belegt oder Bild verändert · zum Abbrechen erneut tippen','waiting');
+      if(!takingReference&&quiet>=4){
+        canSetEmptyReference=true;
+        rearmButton.textContent='Leere Scheibe als Referenz setzen';
+        detectStatus(referenceMismatch,'waiting');
+      }
       return;
     }
     if(awaitingClear || (!hub.testing&&turnLocked())){
@@ -983,7 +999,7 @@ async function observe(image,w,h,epoch) {
   }
   const referenceShift=brightnessOffset(image,reference);
   const count=difference(image,reference,threshold,changed,referenceShift);
-  if(count<minPixels){candidate=null;return;}
+  if(count<(tracked.length?7:minPixels)){candidate=null;return;}
   if(count>w*h*.045){
     detectStatus('Große Bildänderung. Prüfe Licht und Kameraposition. Bei Bedarf unter Diagnose die Referenz erneuern.');
     candidate=null;return;
@@ -1001,10 +1017,11 @@ async function observe(image,w,h,epoch) {
     if(before<=Math.max(9,now*.46))novel[i]=1;
   }
   const direction=byId('direction').value.split(',').map(Number);
-  const settings={minPixels,minLength:high?8:11,ratio:high?2:2.6,alignment:.28,novel,tracks:tracked};
-  const trackMotion=tracked.map(dart=>({...dart,displaced:dart.pixels.filter(([i])=>
-    colorDistance(image,reference,i,referenceShift)>=threshold).length>=Math.max(4,dart.pixels.length*.10)}));
-  const result=await searchDart(changed,w,h,threshold,direction,settings,trackMotion);
+  const trackMotion=tracked.map(({point,axis,length,frontWidth,pixels})=>({point,axis,length,frontWidth,
+    displaced:pixels.filter(([i])=>colorDistance(image,reference,i,referenceShift)>=threshold).length>=
+      Math.max(4,pixels.length*.10)}));
+  const settings={minPixels,minLength:high?8:11,ratio:high?2:2.6,alignment:.28,novel,tracks:trackMotion};
+  const result=await searchDart(changed,w,h,threshold,direction,settings);
   if(epoch!==analysisEpoch)return;
   changed=result.change;novel=result.novel;
   if(shotTurn!==hub.turn()||!transform||!reference)return;
@@ -1015,9 +1032,9 @@ async function observe(image,w,h,epoch) {
     return;
   }
   const point=shape.point;
-  if(candidate && Math.hypot(candidate[0][0]-point[0],candidate[0][1]-point[1])<=5)candidate.push(point);
+  if(candidate && Math.hypot(candidate[0][0]-point[0],candidate[0][1]-point[1])<=(shape.partial?3:5))candidate.push(point);
   else candidate=[point];
-  if(candidate.length<(robust?4:3)){detectStatus('Treffer wird geprüft','checking');return;}
+  if(candidate.length<(robust||shape.partial?4:3)){detectStatus('Treffer wird geprüft','checking');return;}
   const median=axis=>candidate.map(p=>p[axis]).sort((a,b)=>a-b)[Math.floor(candidate.length/2)];
   const stable=[median(0),median(1)];
   const boardPoint=transform(...stable);
@@ -1031,14 +1048,16 @@ async function observe(image,w,h,epoch) {
     const loc=transform(...p);
     return Math.hypot(loc[0]-boardPoint[0],loc[1]-boardPoint[1]);
   }));
-  const shifted=transform(stable[0]+1,stable[1]+1);
-  const pixelMargin=Math.hypot(shifted[0]-boardPoint[0],shifted[1]-boardPoint[1])*
+  const imageRadius=Math.max(1,Math.min(3,shape.frontWidth*.45));
+  const projectedOffsets=[[imageRadius,imageRadius],[imageRadius,-imageRadius]].map(([dx,dy])=>
+    transform(stable[0]+dx,stable[1]+dy));
+  const pixelMargin=Math.max(...projectedOffsets.map(([x,y])=>Math.hypot(x-boardPoint[0],y-boardPoint[1])))*
     Math.max(1,w/video.videoWidth,h/video.videoHeight);
-  const margin=Math.max(1.4,uncertainty*.85,pixelMargin+scatter);
+  const margin=Math.max(shape.partial?3.5:1.4,Math.hypot(uncertainty,pixelMargin,scatter));
   const nearWire=wireDistance(...boardPoint)<=margin;
   const nearDart=tracked.some(old=>Math.hypot(old.boardPoint[0]-boardPoint[0],old.boardPoint[1]-boardPoint[1])<Math.max(4,margin*1.6));
   const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
-  // A soft, dark-only change is often a shadow. Ask before scoring it.
+  // Flag soft, dark-only changes for review after the visit.
   let darker=0, peak=0;
   for(const pixel of shape.pixels){
     const channel=pixel*4+1;
@@ -1047,8 +1066,10 @@ async function observe(image,w,h,epoch) {
     peak=Math.max(peak,Math.abs(delta));
   }
   const shadow=darker>shape.pixels.length*.9&&peak<Math.max(45,threshold*2);
-  const review=shadow?'Möglicher Schatten':nearDart?'Darts sehr dicht':nearWire?'Nahe am Draht':shape.length<11?'Wenig Bildinformation':hit[0]===0?'Fehlwurf prüfen':'';
-  hub.hit(id,{turn:shotTurn,start:onset,label,point:boardPoint,position:boardPoint,error:margin,review});
+  const review=shape.partial?'Spitze teilweise verdeckt':shadow?'Möglicher Schatten':
+    nearWire?'Nahe am Draht':nearDart?'Darts sehr dicht':shape.length<11?'Wenig Bildinformation':hit[0]===0?'Fehlwurf prüfen':'';
+  hub.hit(id,{turn:shotTurn,start:onset,label,point:boardPoint,position:boardPoint,error:margin,
+    partial:Boolean(shape.partial),review});
   tracked.push(sampleDart(shape,image,boardPoint,reference));
   motionWindow=0;
   reference=image;lastPoint=stable;candidate=null;
@@ -1168,7 +1189,7 @@ function frame(presented=false){
       const image=pixels.getImageData(0,0,w,h).data;
       if(verifyGeometry(image)){
         await observe(image,w,h,epoch);
-        if(epoch===analysisEpoch)hub.feed(id,Boolean(empty&&!armedVerify&&!awaitingClear));
+        if(epoch===analysisEpoch)hub.feed(id,Boolean(empty&&!armedVerify));
       }
       if(epoch===analysisEpoch){previous=image;analysedCount++;updateDiagnostics(performance.now());}
     }catch(error){

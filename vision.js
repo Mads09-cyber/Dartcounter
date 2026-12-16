@@ -101,19 +101,35 @@
       }).sort((a,b)=>positionAlong(b.point,shape)[0]-positionAlong(a.point,shape)[0])[0] : null;
       const combined=continuation?{...shape,...continuation,length:shape.length+positionAlong(continuation.point,shape)[0],
         pixels:[...shape.pixels,...continuation.pixels]}:shape;
-      const narrowExtension=!full && novel && tracks.some(track=>{
-        const [along,across]=positionAlong(combined.point,track);
-        return along>=Math.max(4,combined.length*.5) && along<=22 &&
-          Math.abs(across)<=Math.max(6,track.frontWidth) &&
-          combined.axis[0]*track.axis[0]+combined.axis[1]*track.axis[1]>.8;
-      });
+      const narrowExtension=!full && novel && tracks.some(track=>nearTrackedTip(combined,track));
       if(!full && !narrowExtension)continue;
       if(novel && !freshFront(combined,novel,width))continue;
-      if(options.accept && !options.accept(combined))continue;
+      const observation=narrowExtension?{...combined,partial:true}:combined;
+      if(options.accept && !options.accept(observation))continue;
       const quality=combined.length+Math.sqrt(combined.pixels.length)-combined.frontWidth*2;
-      if(quality>bestQuality){best=combined;bestQuality=quality;}
+      if(quality>bestQuality){best=observation;bestQuality=quality;}
+    }
+    if(best||!novel||!tracks.length)return best;
+
+    // At an overlap, the new shaft can share a component with pixels that
+    // moved on the old dart. Look again using only newly covered pixels.
+    for(let i=0;i<novel.length;i++)novel[i]=novel[i]?threshold:0;
+    for(const pixels of regions(novel,width,height,threshold,7)){
+      const part=componentTip(pixels,width,direction,{minLength:6,ratio:4,alignment:options.alignment});
+      if(!part||!tracks.some(track=>nearTrackedTip(part,track)))continue;
+      const observation={...part,partial:true};
+      if(options.accept&&!options.accept(observation))continue;
+      const quality=part.length+Math.sqrt(pixels.length)-part.frontWidth*2;
+      if(quality>bestQuality){best=observation;bestQuality=quality;}
     }
     return best;
+  }
+  function nearTrackedTip(shape,track){
+    const [along,across]=positionAlong(shape.point,track);
+    const axisMatch=shape.axis[0]*track.axis[0]+shape.axis[1]*track.axis[1];
+    return shape.pixels.length>=7&&shape.length>=6&&shape.frontWidth<=Math.max(3,shape.length*.3)&&
+      Math.hypot(along,across)>=2.5&&along>=-Math.min(10,track.length*.25)&&along<=24&&
+      Math.abs(across)<=Math.max(10,track.frontWidth*2)&&axisMatch>.7;
   }
   function positionAlong(point,shape){
     const dx=point[0]-shape.point[0],dy=point[1]-shape.point[1];
@@ -159,7 +175,7 @@
       edge=Math.max(edge,projection);tail=Math.min(tail,projection);
     }
     if(edge-tail<minLength) return null;
-    const lateral=[];
+    const lateral=[],tipPixels=[];
     let bodyLow=Infinity,bodyHigh=-Infinity;
     let front=-Infinity;
     for(const p of points){
@@ -170,13 +186,19 @@
       if(along>=edge-Math.min(5,(edge-tail)*.19)){
         lateral.push(across);
         front=Math.max(front,along);
+        tipPixels.push([along,across]);
       }
     }
     lateral.sort((a,b)=>a-b);
     const offset=lateral[Math.floor(lateral.length/2)];
     const q=fraction=>lateral[Math.floor((lateral.length-1)*fraction)];
-    return {point:[x+front*ux-offset*uy,y+front*uy+offset*ux],axis:[ux,uy],length:edge-tail,
-      frontWidth:q(.94)-q(.06)+1,width:bodyHigh-bodyLow+1,pixels:points};
+    const frontWidth=q(.94)-q(.06)+1;
+    const supported=tipPixels.filter(([,across])=>Math.abs(across-offset)<=Math.max(1.25,frontWidth*.31));
+    if(supported.length>=2)front=Math.max(...supported.map(([along])=>along));
+    const atTip=supported.filter(([along])=>along>=front-1.6).map(([,across])=>across).sort((a,b)=>a-b);
+    const tipOffset=atTip.length?atTip[Math.floor((atTip.length-1)/2)]:offset;
+    return {point:[x+front*ux-tipOffset*uy,y+front*uy+tipOffset*ux],axis:[ux,uy],length:edge-tail,
+      frontWidth,width:bodyHigh-bodyLow+1,pixels:points};
   }
 
   function initial(start=501) {

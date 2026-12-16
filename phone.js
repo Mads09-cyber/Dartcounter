@@ -25,13 +25,14 @@ window.FrogPhone=(()=>{
      send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
    }
    function closeRun(){
-     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 16.1';
+     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 16.2';
    }
    const hub={
      get running(){return !!run;},get testing(){return ctx.test;},
      locked:()=>!!ctx.locked,turn:()=>ctx.turn,
      hit(_,hit){
-       post('hit',{point:hit.point,error:hit.error,review:hit.review,elapsed:Math.max(0,now()-hit.start)});
+       post('hit',{point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,
+         elapsed:Math.max(0,now()-hit.start)});
      },
      clear(){post('clear');},occupied(){post('occupied');},
      feed(_,ready){post('feed',{ready});},
@@ -165,7 +166,8 @@ window.FrogPhone=(()=>{
      const hit=Darts.score(...m.point);
      const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
      hub.hit(id,{turn:m.turn,start:now()-Math.min(4000,Math.max(0,m.elapsed)),point:m.point,position:m.point,
-       label,error:Math.max(1,Math.min(20,m.error)),review:typeof m.review==='string'?m.review.slice(0,90):''});
+       label,error:Math.max(1,Math.min(20,m.error)),partial:m.partial===true,
+       review:typeof m.review==='string'?m.review.slice(0,90):''});
      api.mark(m.point);sync();
    }
    function attach(dc){
