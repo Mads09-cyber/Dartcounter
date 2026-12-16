@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0D1210">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=16.1">
+<link rel="stylesheet" href="style.css?v=16.3">
 <style>
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
@@ -56,6 +56,17 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
   <p id="ball-status" aria-live="polite" hidden></p>
   <p id="game-status" aria-live="polite"></p>
   <p id="review-status" aria-live="polite" hidden>Gelb markierte Darts bei Bedarf antippen und korrigieren.</p>
+  <div id="previous-review" hidden>
+    <span>Vorige Aufnahme</span>
+    <div id="previous-darts" class="actions"></div>
+  </div>
+  <div id="missing-visit" hidden>
+    <p id="missing-count" role="status"></p>
+    <div class="actions">
+      <button id="missing-hit" class="primary" type="button">Treffer ergänzen</button>
+      <button id="missing-miss" type="button">Fehlwurf (0)</button>
+    </div>
+  </div>
 </section>
 <div id="training-board-wrap" hidden><details open class="panel"><summary>Zielscheibe</summary><canvas id="training-board" width="360" height="360" role="img"></canvas></details></div>
 <section class="entry" aria-label="Treffer korrigieren oder eingeben">
@@ -261,23 +272,23 @@ Gast</textarea></label>
   <p class="muted" id="capture-size">Vor dem Kalibrieren auswählen. Bei stockendem Bild HD testen.</p>
   <div class="actions"><button id="sender-start">Kamera starten</button><button id="sender-forget">Kopplung auf diesem Handy vergessen</button></div>
   <p id="sender-state" role="status"></p>
-  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 16.2</p>
+  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 16.3</p>
   <video id="sender-preview" playsinline muted></video>
 </section>
 <script type="application/x-frog" data-app="vision.js?v=16.2"></script>
 <script type="application/x-frog" data-app="football.js?v=13.1"></script>
 <script type="application/x-frog" data-app="game.js?v=13.1"></script>
 <script type="application/x-frog" data-app="training-board.js?v=13.1"></script>
-<script type="application/x-frog" data-app="score.js?v=16.2"></script>
+<script type="application/x-frog" data-app="score.js?v=16.3"></script>
 <script type="application/x-frog" data-app="fusion.js?v=16.2"></script>
-<script type="application/x-frog" data-app="duo.js?v=16.1"></script>
-<script type="application/x-frog" data-app="phone.js?v=16.2"></script>
-<script type="application/x-frog" data-app="camera.js?v=16.2"></script>
+<script type="application/x-frog" data-app="duo.js?v=16.3"></script>
+<script type="application/x-frog" data-app="phone.js?v=16.3"></script>
+<script type="application/x-frog" data-app="camera.js?v=16.3"></script>
 <script type="application/x-frog" data-app="pairing.js?v=16.0"></script>
 <script type="application/x-frog" data-app="stats-data.js?v=13.1"></script>
 <script type="application/x-frog" data-app="stats-ui.js?v=13.1"></script>
-<script type="application/x-frog" data-app="ui.js?v=16.1"></script>
-<script type="application/x-frog" data-app="design.js?v=16.1"></script><dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
+<script type="application/x-frog" data-app="ui.js?v=16.3"></script>
+<script type="application/x-frog" data-app="design.js?v=16.3"></script><dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
 <p>Für die Nutzungsstatistik senden wir Aufrufe, Spielstarts, Matchsiege und die Anzahl gebuchter Darts nach Eingabeart an Supabase. Eine zufällige Kennung pro Aufruf meldet aktive Sitzungen. Dabei fallen technische Verbindungsdaten wie die IP-Adresse an.</p>
 <p>Keine Spielernamen, Kamerabilder oder Trefferpositionen. Die Auswahl bleibt auf diesem Gerät gespeichert. Du kannst sie in den Einstellungen ändern. Spielen geht auch ohne Statistik.</p>
 <div class="actions"><button id="usage-off">Ablehnen</button><button id="usage-on">Zustimmen</button></div></dialog>

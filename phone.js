@@ -25,16 +25,17 @@ window.FrogPhone=(()=>{
      send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
    }
    function closeRun(){
-     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 16.2';
+     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 16.3';
    }
    const hub={
      get running(){return !!run;},get testing(){return ctx.test;},
+     get watchClear(){return !!(ctx.watchClear??ctx.locked);},get hold(){return !!ctx.hold;},
      locked:()=>!!ctx.locked,turn:()=>ctx.turn,
      hit(_,hit){
        post('hit',{point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,
          elapsed:Math.max(0,now()-hit.start)});
      },
-     clear(){post('clear');},occupied(){post('occupied');},
+     clear(_,removed,turn){post('clear',{removed,turn});},occupied(){post('occupied');},
      feed(_,ready){post('feed',{ready});},
      disconnect(){post('feed',{ready:false});},
      notice(message,state){
@@ -100,6 +101,7 @@ window.FrogPhone=(()=>{
    let channel=null,run=null,active=false,lastSignal=-Infinity,lastFeed=-Infinity;
    let serial=0,ready=false,dimensions=null,pendingImage=false,error=false;
    const settings=()=>({turn:hub.turn(),locked:Scoreboard.locked(),test:hub.testing,
+     watchClear:hub.watchClear,hold:hub.hold,
      stamp:now(),preview:api.needPreview(),...api.options()});
    function sync(){
      if(channel?.readyState!=='open')return;
@@ -160,7 +162,7 @@ window.FrogPhone=(()=>{
      }
      if(m.turn!==hub.turn()||now()-lastFeed>1500)return;
      if(m.type==='occupied'){hub.occupied(id);return;}
-     if(m.type==='clear'){hub.clear(id);api.mark(null);return;}
+     if(m.type==='clear'){if(ready){hub.clear(id,m.removed===true,m.turn);api.mark(null);}return;}
      if(m.type!=='hit'||!ready||!Array.isArray(m.point)||m.point.length!==2||
        !m.point.every(Number.isFinite)||Math.hypot(...m.point)>190||!Number.isFinite(m.error)||!Number.isFinite(m.elapsed))return;
      const hit=Darts.score(...m.point);

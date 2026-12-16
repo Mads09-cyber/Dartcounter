@@ -1,7 +1,7 @@
 'use strict';
 if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
   const streams=new Map(), clears=new Map();
-  let testing=false,generation=0,active=[];
+  let testing=false,generation=0,active=[],finished=false;
   const board=window.Scoreboard;
   const turn=()=>generation+':'+DartGame.key(board.game);
   const now=()=>performance.now();
@@ -11,7 +11,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       window.dispatchEvent(new CustomEvent('camera-trial',{detail:detailText+(detail.reason?' · '+detail.reason:'')}));
       return true;
     }
-    if(board.locked())return false;
+    if(board.locked()||board.missingDarts)return false;
     const readings=detail.readings.map(({camera,label,position,error})=>({camera,label,position,error}));
     const meta={origin:'camera',readings,reason:detail.reason,decision:'automatic'};
     return board.add(label,source,position,meta);
@@ -26,14 +26,25 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
   function reset(){
     generation++;
     clears.clear();
+    finished=false;
+    board.setMissingDarts(false);
     fusion.reset();
   }
   function advance(){
-    if(testing||fusion.waiting()||!board.locked()||!active.length||byId('input-sheet')?.open)return;
+    if(testing||finished||fusion.waiting()||!board.game.hits.length||
+      !active.length||byId('input-sheet')?.open)return;
     const t=turn();
-    if(!active.every(id=>clears.get(id)===t))return;
+    // Keep a recently ready camera in the check when a hand briefly obscures it.
+    const time=now();
+    const observations=[...streams].filter(([,state])=>time-state.readyAt<2300)
+      .map(([id])=>clears.get(id));
+    if(!observations.every(reading=>reading?.turn===t))return;
+    if(!board.locked()){
+      if(observations.some(reading=>reading.removed))board.setMissingDarts(true);
+      return;
+    }
     if(board.game.winner!==null){
-      reset();
+      finished=true;
       window.dispatchEvent(new Event('camera-match-cleared'));
     }else if(board.advance())reset();
   }
@@ -41,16 +52,20 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     turn,reset,
     get testing(){return testing},
     get ready(){return active.length>0},
+    get watchClear(){return !testing&&!finished&&board.game.hits.length>0},
+    get hold(){return board.missingDarts},
     test(on){
       if(on&&fusion.waiting())return false;
       reset();testing=on;window.dispatchEvent(new Event('camera-test-change'));return true;
     },
     feed(id,ready){
-      streams.set(id,{ready,at:now()});
+      const at=now();
+      const readyAt=ready?at:streams.get(id)?.readyAt??-Infinity;
+      streams.set(id,{ready,at,readyAt});
       if(!ready)clears.delete(id);
     },
     hit(id,hit){
-      if(hit.turn!==turn())return;
+      if(hit.turn!==turn()||(!testing&&board.missingDarts))return;
       clears.delete(id);
       update();
       fusion.submit({...hit,camera:id},now());
@@ -62,11 +77,16 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       update();
     },
     occupied(id){clears.delete(id);},
-    clear(id){clears.set(id,turn());update();advance();}
+    clear(id,removed=false,observedTurn=turn()){
+      if(observedTurn!==turn())return;
+      clears.set(id,{turn:observedTurn,removed});
+      update();advance();
+    }
   };
   window.addEventListener('manual-advance',reset);
   window.addEventListener('score-render',event=>{
-    if(['undo','start','change'].includes(event.detail))reset();
+    if(['undo','start'].includes(event.detail))reset();
+    if(event.detail==='change'&&board.game.winner===null)finished=false;
   });
   setInterval(()=>{update();fusion.flush(now());advance();},80);
 }

@@ -4,7 +4,7 @@ const readOnly=new URLSearchParams(location.search).get('score')==='1';
 const storageKey='dartcounter-match-v3';
 const defaultConfig={names:['Crazyfrog','Gast'],start:501,legs:3,format:'first',sets:1,doubleIn:false,doubleOut:true};
 let config=defaultConfig, actions=[], game=DartGame.play(config,actions), selected=null, undoStack=[];
-let revision=0;
+let revision=0, missingDarts=false;
 
 function entryStatus(message){
   byId('entry-status').textContent=message;
@@ -30,7 +30,10 @@ function persist(){
 function commit(updated,message='',kind='change'){
   try {
     const result=DartGame.play(config,updated);
-    if(DartGame.key(game)!==DartGame.key(result))byId('shot-target').value='';
+    if(DartGame.key(game)!==DartGame.key(result)){
+      byId('shot-target').value='';
+      missingDarts=false;
+    }
     undoStack.push(actions);
     actions=updated;game=result;revision++;
     entryStatus(message);
@@ -44,6 +47,11 @@ function commit(updated,message='',kind='change'){
 }
 function locked(){
   return game.hits.length===3 || game.bust || game.legWinner!==null || game.winner!==null;
+}
+function setMissingDarts(value){
+  if(missingDarts===value)return;
+  missingDarts=value;
+  render();
 }
 function documentedTarget(){
   if(config.mode==='segment')return config.target;
@@ -88,10 +96,11 @@ function renderEntry(){
 }
 function autoAction(hit){return actions.find(action=>action.id===hit.id&&action.detection?.origin==='camera');}
 function awaitingReview(hit){const d=autoAction(hit)?.detection;return Boolean(d?.reason&&d.decision==='automatic');}
-function cameraFinish(){return game.winner!==null&&game.hits.some(awaitingReview);}
+function cameraFinish(){return game.winner!==null&&game.hits.some(autoAction);}
 function chip(hit,current=false){
-  const review=(!current||locked())&&awaitingReview(hit);
-  const defer=current&&!locked()&&Boolean(autoAction(hit));
+  const canEdit=!current||locked()||missingDarts;
+  const review=canEdit&&awaitingReview(hit);
+  const defer=!canEdit&&Boolean(autoAction(hit));
   const label=hit.event?hit.label+' · '+hit.event:hit.label;
   const style=review?'dart needs-review':'dart';
   if(readOnly)return make('span',label,style);
@@ -151,12 +160,16 @@ function render(){
   }));
   if(readOnly)return;
   byId('arena-title').textContent=football?'Fußball-Darts':training?'Segmenttraining':'Live-Match';
-  const shown=game.live||game.rows.at(-1);
+  const previousVisit=game.rows.at(-1);
+  const shown=game.live||previousVisit;
   byId('visit-label').textContent=(game.live?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+(shown?config.names[shown.player]:'');
   const shownHits=shown?.hits||[];
   const current=Boolean(game.live);
-  byId('review-status').hidden=(current&&!locked())||!shownHits.some(awaitingReview);
+  byId('review-status').hidden=(current&&!locked()&&!missingDarts)||!shownHits.some(awaitingReview);
   byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>shownHits[i]?chip(shownHits[i],current):make('span','–','dart empty')));
+  const previousNeedsReview=current&&Boolean(previousVisit?.hits.some(awaitingReview));
+  byId('previous-review').hidden=!previousNeedsReview;
+  byId('previous-darts').replaceChildren(...(previousNeedsReview?previousVisit.hits.map(hit=>chip(hit)):[]));
   byId('visit-total').textContent=shown?.points||0;
   byId('visit-unit').textContent=football?'Tore':training?'Zieltreffer':'Punkte';
   let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';
@@ -178,6 +191,10 @@ function render(){
   ball.textContent=game.ball?'Ballbesitz · '+config.names[game.ball.player]+(game.ball.color==='red'?' · Rot':' · Grün'):'Ball frei';
   if(football&&game.winner===null&&game.hits.length<3)
     byId('game-status').textContent=game.ball?.player!==game.player?'Ball holen · 25 oder 50':game.ball.color==='red'?'Rotes Doppel treffen':'Grünes Doppel treffen';
+  const needsEntry=missingDarts&&!locked();
+  byId('missing-visit').hidden=!needsEntry;
+  byId('game-status').hidden=needsEntry;
+  if(needsEntry)byId('missing-count').textContent=game.hits.length+' von 3 Darts erfasst';
   byId('training-board-wrap').hidden=!training&&!football;
   if(training||football)drawTrainingBoard(football);
 
@@ -239,11 +256,22 @@ byId('manual').onsubmit=event=>{
 };
 byId('cancel-edit').onclick=()=>{selected=null;byId('hit').value='';renderEntry();entryStatus('');};
 byId('miss').onclick=()=>add('0');
+byId('missing-hit').onclick=()=>{
+  if(!missingDarts||locked())return;
+  selected=null;
+  byId('hit').value='';
+  entryStatus('');
+  renderEntry();
+  window.openEntry?.();
+};
+byId('missing-miss').onclick=()=>{
+  if(missingDarts&&!locked())add('0');
+};
 byId('undo').onclick=()=>{
   const updated=undoStack.pop() || actions.slice(0,-1);
   try{
     game=DartGame.play(config,updated);
-    actions=updated;selected=null;byId('hit').value='';revision++;
+    actions=updated;selected=null;missingDarts=false;byId('hit').value='';revision++;
     entryStatus('Letzten Schritt rückgängig gemacht.');
     persist();render();publish('undo');
   } catch(error) {entryStatus(error.message);}
@@ -291,7 +319,7 @@ function repeatPractice(nextConfig){
 }
 function startPractice(nextConfig){
   config=nextConfig;
-  actions=[];undoStack=[];selected=null;revision++;game=DartGame.play(config,actions);
+  actions=[];undoStack=[];selected=null;missingDarts=false;revision++;game=DartGame.play(config,actions);
   byId('training-status').textContent='';
   byId('hit').value='';
   persist();render();publish('start');
@@ -360,7 +388,7 @@ byId('settings').onsubmit=event=>{
   const format=byId('format').value, count=Number(byId('legs').value);
   config={names,start:Number(byId('start').value),format,legs:format==='best'?(count+1)/2:count,sets:Number(byId('sets').value),
     doubleIn:byId('in-rule').value==='double',doubleOut:byId('out-rule').value==='double'};
-  actions=[];undoStack=[];selected=null;byId('hit').value='';byId('shot-target').value='';game=DartGame.play(config,actions);revision++;
+  actions=[];undoStack=[];selected=null;missingDarts=false;byId('hit').value='';byId('shot-target').value='';game=DartGame.play(config,actions);revision++;
   entryStatus('Neues Match gestartet.');
   persist();render();publish('start');
   window.dispatchEvent(new Event('manual-advance'));
@@ -371,5 +399,5 @@ function publish(kind){
 }
 if(readOnly){document.body.classList.add('read-only');document.title='CRAZYFROG DARTS · Live-Score';}
 window.Scoreboard={get game(){return game;},get actions(){return actions;},get revision(){return revision;},
-  locked,add,advance,repeatPractice};
+  get missingDarts(){return missingDarts;},setMissingDarts,locked,add,advance,repeatPractice};
 settings();render();

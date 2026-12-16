@@ -149,7 +149,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.2';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.3';
   },
   heartbeat(ready,recovered){
     phoneImages++;
@@ -223,6 +223,7 @@ let movingFrames=0, clearFrames=0, clearSince=0, motionWindow=0, measuredPixels=
 let localStream, peer, points=[], transform, marking=false;
 let empty, reference, previous, quiet=0, candidate, lastPoint;
 let lastTime=-1, awaitingClear=false, rearmRequested=null, canSetEmptyReference=false, tracked=[];
+let clearTurn=null, clearConfirmed=false, removedThisTurn=false, lastClearReport=-Infinity;
 const referenceMismatch='Referenz passt nicht · wenn die Scheibe leer ist, bestätige das neue Bild';
 const defaultRearmLabel=()=>first?'Scheibe erneut prüfen':'Scheibe B erneut prüfen';
 let recoveryChannel, outgoingSender, captureRequest=null, outgoingRecoveryAt=-Infinity;
@@ -303,12 +304,9 @@ function verifyGeometry(image){
     if(driftFrames===1)detectStatus('Kameraposition wird geprüft','checking');
     candidate=null;
     clearFrames=motionWindow=0;
+    clearConfirmed=false;
     hub.feed(id,false);
-    if(driftFrames>=8){
-      resetVision();
-      detectStatus('Kamera verschoben · neu kalibrieren','error');
-      status('Prüfe die Kameraposition und markiere die neun Punkte neu.');
-    }
+    if(driftFrames===8)detectStatus('Scheibe freihalten · bei verschobener Kamera neu kalibrieren','checking');
     return false;
   }
   if(driftFrames&&!armPending&&!armedVerify)detectStatus(empty?'Kameraposition geprüft':'Kamera wird vorbereitet …',empty?'ready':'setup');
@@ -327,7 +325,7 @@ const status=message=>{if(byId('status').textContent!==message)byId('status').te
 window.addEventListener('manual-advance',()=>{
   if(!empty)return;
   awaitingClear=true;
-  clearFrames=0;
+  clearFrames=0;clearConfirmed=false;
   candidate=null;
   detectStatus('Darts entfernen','waiting');
 });
@@ -336,7 +334,7 @@ rearmButton.onclick=()=>{
   if(!empty)return;
   if(rearmRequested==='capture')return;
   rearmRequested=canSetEmptyReference?'capture':'check';
-  clearFrames=0;
+  clearFrames=0;clearConfirmed=false;
   candidate=null;
   rearmButton.textContent=defaultRearmLabel();
   detectStatus(rearmRequested==='capture'?'Leere Referenz wird aufgenommen · Scheibe freihalten':
@@ -357,6 +355,7 @@ function resetVision() {
   frozen=null;fit=null;drag=null;uncertainty=0;calibrationOptions.hidden=true;
   lastPoint=null;candidate=null;lastTime=-1;measuredPixels=[];inverse=null;movingFrames=0;clearFrames=0;motionWindow=0;
   tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;quiet=0;
+  clearTurn=null;clearConfirmed=false;removedThisTurn=false;
   rearmButton.textContent=defaultRearmLabel();
   rearmButton.hidden=true;
   detectStatus('Treffererkennung wartet auf Kamera und leere Referenz.');
@@ -762,7 +761,7 @@ sensitivity.addEventListener('change',save);
 function setReference(image){
   empty=image;reference=image;tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
   rearmButton.textContent=defaultRearmLabel();
-  lastPoint=null;candidate=null;clearFrames=0;motionWindow=0;
+  lastPoint=null;candidate=null;clearFrames=0;motionWindow=0;clearConfirmed=false;
   rearmButton.hidden=false;
 }
 function beginReference(){
@@ -772,6 +771,7 @@ function beginReference(){
   hub.disconnect(id);resetArm();hub.feed(id,false);
   empty=reference=previous=null;tracked=[];lastPoint=candidate=null;
   movingFrames=clearFrames=motionWindow=quiet=noiseFloor=0;
+  clearTurn=null;clearConfirmed=false;removedThisTurn=false;
   awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
   rearmButton.textContent=defaultRearmLabel();
   rearmButton.hidden=true;
@@ -894,8 +894,8 @@ function dartGone(dart,image,shift){
     const distanceAfter=Math.abs(current-after);
     const backToBefore=distanceBefore<=Math.max(12,.42*Math.abs(after-before));
     const backToEmpty=distanceEmpty<=Math.max(12,.42*Math.abs(after-emptyValue));
-    if((backToBefore||backToEmpty)&&Math.min(distanceBefore,distanceEmpty)<distanceAfter)restored++;
-    else if(distanceAfter<=Math.max(12,.44*Math.abs(after-before)))present++;
+    if((backToBefore&&distanceBefore<distanceAfter)||(backToEmpty&&distanceEmpty<=distanceAfter))restored++;
+    else if(distanceAfter+5<distanceEmpty&&distanceAfter<=Math.max(12,.44*Math.abs(after-before)))present++;
   }
   if(present>=dart.fingerprint.length*.3)return false;
   return restored>=dart.fingerprint.length*.62?true:null;
@@ -937,6 +937,11 @@ async function observe(image,w,h,epoch) {
     detectStatus('Erkennung bereit','ready');
     return;
   }
+  const observationTurn=hub.turn();
+  if(observationTurn!==clearTurn){
+    clearTurn=observationTurn;
+    clearFrames=0;clearConfirmed=false;removedThisTurn=false;
+  }
   const high=sensitivity.value==='high', robust=sensitivity.value==='robust';
   const threshold=Math.max(high?13:robust?24:19,noiseFloor-(high?5:0));
   const minPixels=high?12:robust?27:18;
@@ -956,24 +961,37 @@ async function observe(image,w,h,epoch) {
   movingFrames=quiet===0?movingFrames+1:0;
   if(movingFrames===10)detectStatus('Große Bildänderung · Blick auf die Scheibe freihalten','checking');
   if(quiet===2&&cameraState.textContent.startsWith('Große Bildänderung'))detectStatus('Erkennung bereit','ready');
-  if(quiet<(robust?3:2)){candidate=null;clearFrames=0;hub.occupied(id);return;}
-  if(tracked.length || awaitingClear || rearmRequested || (!hub.testing&&turnLocked())){
+  if(quiet<(robust?3:2)){
+    candidate=null;clearFrames=0;clearConfirmed=false;hub.occupied(id);
+    return;
+  }
+  const watchClear=hub.watchClear??(!hub.testing&&turnLocked());
+  if(tracked.length||awaitingClear||rearmRequested||watchClear){
+    const now=performance.now();
+    const reportDue=!clearConfirmed||now-lastClearReport>=480;
+    if(!reportDue&&still<motionThreshold&&!motionWindow)return;
     const takingReference=rearmRequested==='capture';
     const cleared=takingReference?
       !areaInMotion(image,previous,illumination,Math.max(25,threshold+4),.004):
       clearBoard(image,threshold,w);
     if(cleared){
-      const now=performance.now();
-      if(!clearFrames++)clearSince=now;
-      if(clearFrames<(takingReference?5:4)||now-clearSince<(takingReference?550:390))return;
-      if(takingReference){geometry=signature(image);save();}
-      setReference(image);
-      hub.feed(id,true);
-      hub.clear(id);
-      detectStatus('Scheibe frei · Erkennung bereit','ready');
+      if(!clearConfirmed){
+        if(!clearFrames++)clearSince=now;
+        if(clearFrames<(takingReference?5:4)||now-clearSince<(takingReference?550:390))return;
+        if(takingReference){geometry=signature(image);save();}
+        removedThisTurn||=tracked.length>0;
+        setReference(image);
+        clearConfirmed=true;
+        hub.feed(id,true);
+        detectStatus('Scheibe frei · Erkennung bereit','ready');
+      }
+      if(reportDue){
+        lastClearReport=now;
+        hub.clear(id,removedThisTurn,observationTurn);
+      }
       return;
     }
-    clearFrames=0;
+    clearFrames=0;clearConfirmed=false;
     hub.occupied(id);
     if(rearmRequested){
       if(!takingReference&&quiet>=4){
@@ -988,7 +1006,7 @@ async function observe(image,w,h,epoch) {
       return;
     }
   }
-  if((!hub.testing&&turnLocked()) || !motionWindow)return;
+  if((!hub.testing&&(turnLocked()||hub.hold)) || !motionWindow)return;
   if(shotTurn!==hub.turn()){candidate=null;motionWindow=0;return;}
   if(changed?.length!==w*h||novel?.length!==w*h){
     changed=new Uint8Array(w*h);
@@ -1024,7 +1042,7 @@ async function observe(image,w,h,epoch) {
   const result=await searchDart(changed,w,h,threshold,direction,settings);
   if(epoch!==analysisEpoch)return;
   changed=result.change;novel=result.novel;
-  if(shotTurn!==hub.turn()||!transform||!reference)return;
+  if(shotTurn!==hub.turn()||!transform||!reference||(!hub.testing&&(turnLocked()||hub.hold)))return;
   const shape=result.shape;
   if(!shape){
     candidate=null;
@@ -1239,7 +1257,7 @@ setInterval(()=>{
     analysisEpoch++;disposeWorker();
     nativeState(true,true);
     hub.disconnect(id);
-    candidate=null;quiet=0;clearFrames=0;motionWindow=0;previous=null;
+    candidate=null;quiet=0;clearFrames=0;clearConfirmed=false;motionWindow=0;previous=null;
     recoverButton.hidden=false;
     detectStatus('Standbild · warte auf Livebild','error');
   }
@@ -1274,7 +1292,7 @@ if(phone){
       options(m);loadedCalibration=true;stalled=false;lastFresh=performance.now();lastRecovery=0;beginReference();
     },
     options,
-    advance(){if(empty){awaitingClear=true;clearFrames=0;candidate=null;detectStatus('Darts entfernen','waiting');}},
+    advance(){if(empty){awaitingClear=true;clearFrames=0;clearConfirmed=false;candidate=null;detectStatus('Darts entfernen','waiting');}},
     check(){rearmButton.click();}
   };
 }

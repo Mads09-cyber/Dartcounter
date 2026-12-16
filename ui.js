@@ -211,7 +211,7 @@ if(readOnly){
     }
     if(kind!=='hit')return;
     let title='', major=false;
-    if(cameraFinish())return;
+    if(cameraFinish()&&match.hits.some(awaitingReview))return;
     if(match.winner!==null){title='MATCH GEWONNEN';major=true;}
     else if(match.legWinner!==null){title=match.setWinner!==null?'SATZ GEWONNEN':'CHECKOUT · LEG GEWONNEN';major=true;}
     else if(match.hits.length===3 && !match.bust){

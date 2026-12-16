@@ -78,10 +78,17 @@ dialog::backdrop{background:#000b}body:has(dialog[open]){overflow:hidden}
 #zoom{width:min(95vw,86dvh)}#zoom canvas,#arena-preview,#sender-preview{width:100%}.pad{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.pad button:nth-child(3){grid-column:span 3}.pad button:nth-last-child(2){grid-column:span 2}.pad button:last-child{grid-column:span 3}
 #entry-status,#settings-status,.needs-review,#review-status{color:var(--warn)}
 #review-status{font-size:.875rem;line-height:1.35;margin:.15rem 0 0;}
+#missing-visit{padding:.75rem;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+#missing-count{margin:0 0 .55rem;font-weight:700;color:var(--warn)}
+#previous-review{display:flex;align-items:center;gap:.45rem .7rem;flex-wrap:wrap;font-size:.875rem;color:var(--muted)}
+#previous-darts button{min-height:36px;padding:4px 9px;display:inline-flex;align-items:center;gap:6px}
+#previous-darts .needs-review{border-color:var(--warn)}
 .dart-list .needs-review{outline:2px solid var(--warn);outline-offset:-2px}
 .dart-list .dart:disabled{opacity:1}
 .entry>*+*{margin-top:12px}
 .clean .scoreboard,.read-only .scoreboard{display:block;height:100%}.clean .arena,.read-only .arena{height:95dvh;padding-top:12px}.clean .players,.read-only .players{height:90%}.clean .exit-focus{display:block!important;position:fixed;right:15px;bottom:8px}
+.clean .live:has(#missing-visit:not([hidden])){display:block!important;position:fixed;z-index:5;inset:auto 12px max(66px,env(safe-area-inset-bottom)) 12px;margin:auto;max-width:520px}
+.clean .live:has(#missing-visit:not([hidden]))>:not(#missing-visit){display:none}
 .read-only .player{align-items:center}
 .result{max-width:860px;text-align:center}
 .podium,.comparison{display:flex;align-items:center;justify-content:space-evenly}
