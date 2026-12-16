@@ -12,7 +12,7 @@ function serviceUrl(value){
 }
 async function request(base,route,data={},secret){
   const abort=new AbortController();
-  const timeout=setTimeout(()=>abort.abort(),4800);
+  const timeout=setTimeout(()=>abort.abort(),12000);
   try{
     const response=await fetch(base+route,{method:'POST',headers:{'Content-Type':'application/json',
       ...(secret?{Authorization:'Bearer '+secret}:{})},body:JSON.stringify(data),signal:abort.signal});
@@ -30,7 +30,7 @@ async function gather(pc,description){
   await new Promise(resolve=>{
     const done=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve();};
     const check=()=>{if(pc.iceGatheringState==='complete')done();};
-    const timer=setTimeout(done,2800);
+    const timer=setTimeout(done,5500);
     pc.addEventListener('icegatheringstatechange',check);check();
   });
   return pc.localDescription?.sdp;
@@ -109,7 +109,15 @@ function sender(){
           if(connection.connectionState==='failed'||connection.connectionState==='disconnected')report('Kameraverbindung wird wiederhergestellt.');
         };
         await connection.setRemoteDescription({type:'offer',sdp:result.offer.sdp});
-        connection.addTrack(video,stream);
+        const outgoing=connection.addTrack(video,stream);
+        try{
+          const parameters=outgoing.getParameters();
+          if(parameters.encodings?.length){
+            parameters.encodings[0].maxBitrate=Number(quality.value)===1080?2400000:Number(quality.value)===720?1200000:750000;
+            parameters.encodings[0].maxFramerate=24;
+            await outgoing.setParameters(parameters);
+          }
+        }catch{}
         const sdp=await gather(connection,await connection.createAnswer());
         if(linked!==registration||pc!==connection)return;
         await request(linked.base,'/answer',{id:linked.id,round:result.offer.round,sdp},linked.token);
@@ -268,7 +276,7 @@ function display(){
   async function connect(camera){
     const old=peers.get(camera.slot);
     if(old && old.camera.id===camera.id && old.camera.instance===camera.instance &&
-      (old.pc.connectionState==='connected'||Date.now()-old.since<12000)){
+      (old.pc.connectionState==='connected'||Date.now()-old.since<24000)){
       if(camera.answer?.round===old.round&&!old.pc.remoteDescription)
         await old.pc.setRemoteDescription({type:'answer',sdp:camera.answer.sdp});
       return;
@@ -278,6 +286,13 @@ function display(){
     const pc=rtc(), round=crypto.randomUUID();
     const link={pc,round,camera,since:Date.now()};
     peers.set(camera.slot,link);
+    pc.onconnectionstatechange=()=>{
+      if(peers.get(camera.slot)!==link)return;
+      if(pc.connectionState==='failed'){
+        link.since=0;
+        tell('Kamera '+camera.slot+' · Netzwerkverbindung fehlgeschlagen. Neuversuch läuft.');
+      }
+    };
     pc.ontrack=event=>{
       if(peers.get(camera.slot)!==link)return;
       window.DartCameras[camera.slot].setStream(event.streams[0]||new MediaStream([event.track]),'paired-'+camera.id)

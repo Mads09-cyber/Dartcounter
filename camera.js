@@ -155,7 +155,7 @@ function verifyGeometry(image){
   }
   return true;
 }
-let lastFresh=0, lastRecovery=0, stalled=false;
+let lastFresh=0, lastRecovery=0, stalled=false, firstFrame=false, reconnectSent=false;
 const status=message=>{if(byId('status').textContent!==message)byId('status').textContent=message;};
 
 window.addEventListener('manual-advance',()=>{
@@ -200,10 +200,13 @@ async function show(stream,keepCalibration=false) {
   lastTime=-1;
   lastFresh=performance.now();
   lastRecovery=0;
-  stalled=false;
+  stalled=false;firstFrame=false;reconnectSent=false;
   recoverButton.hidden=true;
   previous=null;candidate=null;motionWindow=0;
   video.srcObject=stream;
+  for(const track of stream.getVideoTracks()){
+    track.addEventListener('unmute',()=>{if(video.srcObject===stream)video.play().catch(()=>{})});
+  }
   await video.play();
   status(keepCalibration?'Kamera läuft wieder.':'Kamera verbunden. Kalibriere die Scheibe.');
   if(!keepCalibration)detectStatus('Kamera verbunden · Kalibrierung erforderlich','setup');
@@ -274,6 +277,10 @@ recoverButton.onclick=()=>{
   detectStatus('Livebild wird wieder aufgenommen …');
   lastRecovery=performance.now();
   recoverVideo(true).catch(error=>detectStatus('Kamera konnte nicht neu starten: '+error.message));
+  if(deviceKey?.startsWith('paired-')&&stalled&&!reconnectSent){
+    reconnectSent=true;
+    window.dispatchEvent(new CustomEvent('camera-stalled',{detail:id}));
+  }
 };
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden && video.srcObject){
@@ -798,6 +805,7 @@ function frame(presented=false){
   if(marking || video.readyState<2 || !video.videoWidth || (!presented && video.currentTime===lastTime))return;
   lastTime=video.currentTime;
   lastFresh=performance.now();
+  firstFrame=true;reconnectSent=false;
 
   if(stalled){
     stalled=false;
@@ -866,21 +874,25 @@ setInterval(()=>{
   if(performance.now()-lastFrame>=130)frame();
 },95);
 setInterval(()=>{
-  if(!video.srcObject || marking || document.hidden || performance.now()-lastFresh<2500)return;
+  const age=performance.now()-lastFresh;
+  if(!video.srcObject || marking || document.hidden || age<(firstFrame?2500:12000))return;
   if(!stalled){
     diagnostics.textContent='Kein aktuelles Kamerabild';
     frames=sampleStart=0;
     stalled=true;
     hub.disconnect(id);
-    window.dispatchEvent(new CustomEvent('camera-stalled',{detail:id}));
     candidate=null;quiet=0;clearFrames=0;motionWindow=0;previous=null;
     recoverButton.hidden=false;
-    detectStatus('Standbild · Kameratab öffnen','error');
+    detectStatus('Standbild · warte auf Livebild','error');
   }
   const now=performance.now();
   if(!lastRecovery){
     lastRecovery=now;
     recoverVideo(false).catch(()=>{});
+  }
+  if(age>=(firstFrame?8500:16000)&&!reconnectSent){
+    reconnectSent=true;
+    window.dispatchEvent(new CustomEvent('camera-stalled',{detail:id}));
   }
 },750);
 return {
