@@ -60,10 +60,52 @@ function sender(){
   let registration=saved(key), stream, pc, round, busy=false;
   const quality=byId('sender-quality');
   const qualityKey='crazyfrog-sender-quality';
-  quality.value=saved(qualityKey,'1080');
-  if(!quality.value)quality.value='1080';
+  quality.value=saved(qualityKey,'720');
+  if(!quality.value)quality.value='720';
   let activeQuality=quality.value;
   const preview=byId('sender-preview');
+  let monitoredPeer=null, lastEncoded=null, encodedAt=0, lastRestart=0, monitoring=false;
+  async function checkSender(){
+    if(monitoring||document.hidden||!stream||pc?.connectionState!=='connected')return;
+    if(byId('sender-start').disabled)return;
+    monitoring=true;
+    const connection=pc, oldStream=stream;
+    try{
+      const outgoing=connection.getSenders().find(item=>item.track?.kind==='video');
+      if(!outgoing?.getStats)return;
+      const stats=await outgoing.getStats();
+      const encoded=[...stats.values()].filter(r=>r.type==='outbound-rtp'&&(r.kind==='video'||r.mediaType==='video')&&Number.isFinite(r.framesEncoded));
+      if(!encoded.length||pc!==connection||stream!==oldStream)return;
+      const count=encoded.reduce((n,r)=>n+r.framesEncoded,0);
+      const now=performance.now();
+      if(monitoredPeer!==connection||lastEncoded!==count){
+        monitoredPeer=connection;lastEncoded=count;encodedAt=now;return;
+      }
+      if(now-encodedAt<5000||now-lastRestart<12000)return;
+      lastRestart=now;
+      report('Videoencoder steht · Kamera wird neu gestartet.');
+      const fresh=await cameraTrack(Number(quality.value));
+      try{
+        if(pc!==connection||stream!==oldStream){fresh.getTracks().forEach(t=>t.stop());return;}
+        await outgoing.replaceTrack(fresh.getVideoTracks()[0]);
+      }catch(error){fresh.getTracks().forEach(t=>t.stop());throw error;}
+      stream=fresh;preview.srcObject=fresh;oldStream.getTracks().forEach(t=>t.stop());
+      await preview.play();reportSize();
+      encodedAt=performance.now();lastEncoded=null;
+    }catch(error){report('Kamera erneut starten: '+error.message);}
+    finally{monitoring=false;}
+  }
+  setInterval(checkSender,1500);
+  async function limitSender(outgoing){
+    try{
+      const parameters=outgoing.getParameters();
+      if(parameters.encodings?.length){
+        parameters.encodings[0].maxBitrate=Number(quality.value)===1080?2400000:Number(quality.value)===720?1200000:750000;
+        parameters.encodings[0].maxFramerate=24;
+        await outgoing.setParameters(parameters);
+      }
+    }catch{}
+  }
   function reportSize(){
     if(preview.videoWidth)byId('capture-size').textContent='Aufnahme · '+preview.videoWidth+' × '+preview.videoHeight+' px';
   }
@@ -73,6 +115,8 @@ function sender(){
     try{
       const track=stream?.getVideoTracks()[0];
       if(track?.readyState==='live')await track.applyConstraints(captureOptions(Number(quality.value)));
+      const outgoing=pc?.getSenders().find(item=>item.track?.kind==='video');
+      if(outgoing)await limitSender(outgoing);
       activeQuality=quality.value;
       try{store(qualityKey,activeQuality);}catch{}
       reportSize();
@@ -110,14 +154,7 @@ function sender(){
         };
         await connection.setRemoteDescription({type:'offer',sdp:result.offer.sdp});
         const outgoing=connection.addTrack(video,stream);
-        try{
-          const parameters=outgoing.getParameters();
-          if(parameters.encodings?.length){
-            parameters.encodings[0].maxBitrate=Number(quality.value)===1080?2400000:Number(quality.value)===720?1200000:750000;
-            parameters.encodings[0].maxFramerate=24;
-            await outgoing.setParameters(parameters);
-          }
-        }catch{}
+        await limitSender(outgoing);
         const sdp=await gather(connection,await connection.createAnswer());
         if(linked!==registration||pc!==connection)return;
         await request(linked.base,'/answer',{id:linked.id,round:result.offer.round,sdp},linked.token);

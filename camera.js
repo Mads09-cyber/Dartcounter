@@ -49,6 +49,13 @@ function save(){
 }
 
 const video=byId('video'), canvas=byId('board'), context=canvas.getContext('2d');
+const nativeFeed=byId('native-feed'), nativeLabel=byId('native-label');
+function nativeState(active,frozen=false){
+  nativeFeed.hidden=!active;
+  nativeFeed.dataset.stalled=String(frozen);
+  nativeLabel.textContent=id+(frozen?' !':'');
+  nativeFeed.title=frozen?'Kein neuer Videoframe':'Direktes Kamera-Livebild '+id;
+}
 const raw=document.createElement('canvas'), pixels=raw.getContext('2d',{willReadFrequently:true});
 const {fitBoard,wireDistance,score,findDart,positionAlong}=Darts;
 const sectors=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
@@ -203,11 +210,17 @@ async function show(stream,keepCalibration=false) {
   stalled=false;firstFrame=false;reconnectSent=false;
   recoverButton.hidden=true;
   previous=null;candidate=null;motionWindow=0;
+  nativeState(true);
+  lastDecoded=null;
   video.srcObject=stream;
   for(const track of stream.getVideoTracks()){
     track.addEventListener('unmute',()=>{if(video.srcObject===stream)video.play().catch(()=>{})});
   }
-  await video.play();
+  try{await video.play();}catch(error){
+    recoverButton.hidden=false;
+    detectStatus('Livebild starten · tippe auf Livebild neu starten','error');
+    return;
+  }
   status(keepCalibration?'Kamera läuft wieder.':'Kamera verbunden. Kalibriere die Scheibe.');
   if(!keepCalibration)detectStatus('Kamera verbunden · Kalibrierung erforderlich','setup');
 }
@@ -491,7 +504,7 @@ byId('calibrate').onclick=()=>{
   anchorSelect.value='0';
   calibrationOptions.hidden=false;
   status('Kamerabild angehalten. Setze die Punkte auf den Drahtkreuzungen.');
-  detectStatus('Kalibrierung läuft','setup');
+  detectStatus('Kalibrierung · Standbild zum Markieren','setup');
   refreshCalibration();
 };
 anchorSelect.onchange=refreshCalibration;
@@ -802,19 +815,21 @@ function mirrorMatchPreview(){
   preview.getContext('2d').drawImage(canvas,0,0);
 }
 function frame(presented=false){
-  if(marking || video.readyState<2 || !video.videoWidth || (!presented && video.currentTime===lastTime))return;
+  if(video.readyState<2 || !video.videoWidth || (!presented && video.currentTime===lastTime))return;
   lastTime=video.currentTime;
   lastFresh=performance.now();
   firstFrame=true;reconnectSent=false;
 
   if(stalled){
     stalled=false;
+    nativeState(true);
     verifyFrames=4;
     lastRecovery=0;
     recoverButton.hidden=true;
     detectStatus(awaitingClear?'Livebild zurück. Kamera wartet auf freie Scheibe.':
       empty?'Livebild zurück. Kamera bereit.':'Livebild zurück. Kalibriere die Scheibe.',awaitingClear?'waiting':empty?'ready':'setup');
   }
+  if(marking)return; // Only the calibration canvas is frozen, not the native preview.
   // WebRTC can change resolution mid-game. Keep calibrated coordinates for the same aspect ratio.
   const scale=Math.min(1,1920/Math.max(video.videoWidth,video.videoHeight));
   const sameAspect=raw.height&&Math.abs(raw.width/raw.height-video.videoWidth/video.videoHeight)<.005;
@@ -862,16 +877,23 @@ function frame(presented=false){
   mirrorMatchPreview();
 }
 
-let lastFrame=0;
+let lastFrame=0,lastDecoded=null;
+const decodedCount=()=>{try{return video.getVideoPlaybackQuality?.().totalVideoFrames??null;}catch{return null;}};
 if('requestVideoFrameCallback' in video){
   const onVideoFrame=now=>{
     video.requestVideoFrameCallback(onVideoFrame);
-    if(now-lastFrame>=(motionWindow?60:100)){lastFrame=now;frame(true);}
+    if(now-lastFrame>=(motionWindow?60:100)){lastFrame=now;lastDecoded=decodedCount();frame(true);}
   };
   video.requestVideoFrameCallback(onVideoFrame);
 }
 setInterval(()=>{
-  if(performance.now()-lastFrame>=130)frame();
+  if(performance.now()-lastFrame<180)return;
+  const count=decodedCount();
+  if(count!==null&&count>0){
+    if(count===lastDecoded)return;
+    lastDecoded=count;
+    frame(true);
+  }else if(!('requestVideoFrameCallback' in video))frame();
 },95);
 setInterval(()=>{
   const age=performance.now()-lastFresh;
@@ -880,6 +902,7 @@ setInterval(()=>{
     diagnostics.textContent='Kein aktuelles Kamerabild';
     frames=sampleStart=0;
     stalled=true;
+    nativeState(true,true);
     hub.disconnect(id);
     candidate=null;quiet=0;clearFrames=0;motionWindow=0;previous=null;
     recoverButton.hidden=false;
@@ -901,6 +924,7 @@ return {
     candidate=previous=null;
     motionWindow=0;
     video.srcObject=null;
+    nativeState(false);
     detectStatus('Neu verbinden …','checking');
   },
   async setStream(stream,key){
@@ -912,7 +936,7 @@ return {
   },
   disconnect(key){
     if(deviceKey!==key)return;
-    video.srcObject=null;deviceKey=null;resetVision();hub.feed(id,false);
+    video.srcObject=null;nativeState(false);deviceKey=null;resetVision();hub.feed(id,false);
   }
 };
 }

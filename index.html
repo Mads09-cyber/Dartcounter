@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0D1210">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=13.1">
+<link rel="stylesheet" href="style.css?v=15.3">
 <style>
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
@@ -25,6 +25,10 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 <a id="route-home" href="#home" data-route="home" aria-label="Startseite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3z"/></svg><span>Home</span></a>
 </nav>
   <a class="brand" href="#home" data-route="home"><img src="frog-mark.png" alt="" width="34" height="34"><span>CRAZYFROG<span class="brand-darts">DARTS</span></span></a>
+  <div class="native-feeds" aria-label="Direktes Kamera-Livebild">
+    <div class="native-feed" id="native-feed" hidden><video id="video" class="duo-video" autoplay playsinline muted></video><span id="native-label">A</span></div>
+    <div class="native-feed" id="b-native-feed" hidden><video id="b-video" class="duo-video" autoplay playsinline muted></video><span id="b-native-label">B</span></div>
+  </div>
   <a class="status-chip" id="header-status" href="#camera" data-route="camera" data-state="idle"><span aria-hidden="true"></span><b>Kamera einrichten</b></a>
 <a class="profile-link" aria-label="Profil" data-route="profile" href="#profile">CF</a>
 <a class="gear" aria-label="Einstellungen" data-route="setup" href="#setup" data-icon="gear"></a></header>
@@ -239,8 +243,7 @@ Gast</textarea></label>
 </section>
 </main>
 </div>
-<video id="video" class="duo-video" playsinline muted></video>
-<video id="b-video" class="duo-video" playsinline muted></video>
+
 
 <section id="sender-screen" class="panel" hidden>
   <h1>CRAZYFROG · Kamerahandy</h1>
@@ -265,8 +268,8 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="score.js?v=13.1"></script>
 <script type="application/x-frog" data-app="fusion.js?v=13.1"></script>
 <script type="application/x-frog" data-app="duo.js?v=13.1"></script>
-<script type="application/x-frog" data-app="camera.js?v=15.1"></script>
-<script type="application/x-frog" data-app="pairing.js?v=15.2"></script>
+<script type="application/x-frog" data-app="camera.js?v=15.3"></script>
+<script type="application/x-frog" data-app="pairing.js?v=15.3"></script>
 <script type="application/x-frog" data-app="stats-data.js?v=13.1"></script>
 <script type="application/x-frog" data-app="stats-ui.js?v=13.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=13.1"></script>
