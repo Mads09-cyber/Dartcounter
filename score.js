@@ -86,8 +86,12 @@ function renderEntry(){
   byId('submit-hit').textContent=target?'Ersetzen':'Buchen';
   byId('cancel-edit').hidden=!target;
 }
-function chip(hit){
-  const review=/^Kamera(?: [AB+]+)? · /.test(hit.source||'');
+function autoAction(hit){return actions.find(action=>action.id===hit.id&&action.detection?.origin==='camera');}
+function awaitingReview(hit){const d=autoAction(hit)?.detection;return Boolean(d?.reason&&d.decision==='automatic');}
+function cameraFinish(){return game.winner!==null&&game.hits.some(awaitingReview);}
+function chip(hit,current=false){
+  const review=(!current||locked())&&awaitingReview(hit);
+  const defer=current&&!locked()&&Boolean(autoAction(hit));
   const label=hit.event?hit.label+' · '+hit.event:hit.label;
   const style=review?'dart needs-review':'dart';
   if(readOnly)return make('span',label,style);
@@ -95,8 +99,9 @@ function chip(hit){
   button.replaceChildren(make('b',/^\d+$/.test(hit.label)&&+hit.label>0&&+hit.label<=20?'S'+hit.label:hit.label),make('small',hit.event||DartGame.parseHit(hit.label)?.points||0));
   button.type='button';
   button.setAttribute('aria-label',hit.label+(review?', bitte prüfen':'')+' · korrigieren');
-  button.title=hit.source || 'Treffer';
-  button.onclick=()=>selectHit(hit);
+  button.title=defer?'Nach der Aufnahme korrigierbar':review?autoAction(hit).detection.reason:(hit.source||'Treffer');
+  button.disabled=defer;
+  if(!defer)button.onclick=()=>selectHit(hit);
   return button;
 }
 const number=value=>value.toFixed(2).replace('.',',');
@@ -149,8 +154,8 @@ function render(){
   const shown=game.live;
   byId('visit-label').textContent=(game.live?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+(shown?config.names[shown.player]:'');
   const shownHits=shown?.hits||[];
-  byId('review-status').hidden=readOnly||!shownHits.some(hit=>/^Kamera(?: [AB+]+)? · /.test(hit.source||''));
-  byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>shownHits[i]?chip(shownHits[i]):make('span','–','dart empty')));
+  byId('review-status').hidden=!locked()||!shownHits.some(awaitingReview);
+  byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>shownHits[i]?chip(shownHits[i],true):make('span','–','dart empty')));
   byId('visit-total').textContent=shown?.points||0;
   byId('visit-unit').textContent=football?'Tore':training?'Zieltreffer':'Punkte';
   let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';
@@ -199,19 +204,19 @@ function render(){
   byId('stats').append(head,body);
   const history=game.rows.slice(-12).reverse().map(visit=>{
     const row=make('div',undefined,'history-row');
-    row.append(make('span',training?'Aufnahme':'Leg '+(visit.leg+1)+' · '+config.names[visit.player]),...visit.hits.map(chip),make('strong',visit.bust?'Bust':visit.points));
+    row.append(make('span',training?'Aufnahme':'Leg '+(visit.leg+1)+' · '+config.names[visit.player]),...visit.hits.map(hit=>chip(hit)),make('strong',visit.bust?'Bust':visit.points));
     return row;
   });
   byId('history').replaceChildren(...(history.length?history:[make('p','Noch keine abgeschlossene Aufnahme.')]));
   byId('miss').disabled=locked();
   byId('undo').disabled=!undoStack.length&&!actions.length;
-  byId('next').disabled=!game.hits.length||game.winner!==null;
+  byId('next').disabled=!game.hits.length||(game.winner!==null&&!cameraFinish());
   byId('all-thrown').disabled=locked();
   byId('shot-target-label').hidden=training||football;
   byId('finish-training').hidden=!training||game.winner!==null||!actions.length;
   byId('view-result-stats').hidden=game.winner===null;
 
-  byId('next').textContent=game.legWinner!==null?'Nächstes Leg':'Aufnahme beenden';
+  byId('next').textContent=cameraFinish()?'Ergebnis ansehen':game.legWinner!==null?'Nächstes Leg':'Aufnahme beenden';
   renderEntry();
 }
 
@@ -220,7 +225,11 @@ byId('manual').onsubmit=event=>{
   const field=byId('hit'), hit=DartGame.parseHit(field.value);
   if(!hit){entryStatus('Gültig sind z. B. T20, D16, 20, 25, Bull oder 0.');return;}
   if(selected){
-    const corrected=actions.map(action=>action.id===selected&&action.label!==hit.label?{...action,label:hit.label,source:'korrigiert',position:undefined,detection:{...action.detection,origin:action.detection?.origin||'legacy',decision:'corrected',previous:action.label}}:action);
+    const corrected=actions.map(action=>{
+      if(action.id!==selected)return action;
+      if(action.label===hit.label)return awaitingReview(action)?{...action,detection:{...action.detection,decision:'confirmed'}}:action;
+      return {...action,label:hit.label,source:'korrigiert',position:undefined,detection:{...action.detection,origin:action.detection?.origin||'legacy',decision:'corrected',previous:action.label}};
+    });
     if(!commit(corrected,'Treffer korrigiert. Punkte und Statistiken wurden neu berechnet.'))return;
     selected=null;
   }else if(!add(hit.label))return;
@@ -239,12 +248,20 @@ byId('undo').onclick=()=>{
   } catch(error) {entryStatus(error.message);}
 };
 byId('next').onclick=()=>{
+  if(cameraFinish()){
+    window.dispatchEvent(new Event('camera-match-cleared'));
+    return;
+  }
   if(advance())window.dispatchEvent(new Event('manual-advance'));
 };
 byId('all-thrown').onclick=()=>{
   if(locked())return;
   const visit=DartGame.key(game);
   const misses=Array.from({length:3-game.hits.length},()=>({type:'hit',key:visit,label:'0',source:'manuell',detection:{origin:'manual'},id:crypto.randomUUID(),...actionMeta()}));
+  if(window.DuoDarts?.ready){
+    commit([...actions,...misses],'Offene Darts als Fehlwürfe gebucht.','hit');
+    return;
+  }
   if(commit([...actions,...misses,{type:'end',key:visit,at:new Date().toISOString()}],'Offene Darts als Fehlwürfe gebucht.','end'))
     window.dispatchEvent(new Event('manual-advance'));
 };

@@ -18,7 +18,7 @@
       if(duplicate){duplicate.cameras.add(hit.camera);return;}
       if(recent.some(item=>!item.cameras.has(hit.camera)&&
           Math.abs(item.start-hit.start)<=late&&distance(item,hit)<=14)){
-        hit.review='Mögliche Doppelmeldung · nur einen neuen Dart bestätigen';
+        hit.review='Mögliche Doppelmeldung';
       }
       pending.push(hit);
       flush(now);

@@ -149,7 +149,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.1';
   },
   heartbeat(ready,recovered){
     phoneImages++;
@@ -218,7 +218,7 @@ function detectStatus(message,state='idle'){
   if(cameraState.textContent!==message)cameraState.textContent=message;
 }
 detectStatus('Treffererkennung wartet auf Kamera und leere Referenz.');
-let movingFrames=0, clearFrames=0, motionWindow=0, measuredPixels=[], inverse=null;
+let movingFrames=0, clearFrames=0, clearSince=0, motionWindow=0, measuredPixels=[], inverse=null;
 let localStream, peer, points=[], transform, marking=false;
 let empty, reference, previous, quiet=0, candidate, lastPoint;
 let lastTime=-1, awaitingClear=false, rearmRequested=false, tracked=[];
@@ -233,7 +233,7 @@ function disposeWorker(){
 }
 function searchDart(change,w,h,threshold,direction,options,trackMotion){
   if(!visionWorker){
-    visionWorker=new Worker('vision-worker.js?v=16.0');
+    visionWorker=new Worker('vision-worker.js?v=16.1');
     visionWorker.onmessage=({data})=>{
       const pending=workerPending;
       if(!pending||data.request!==pending.request)return;
@@ -859,22 +859,67 @@ function difference(a,b,threshold,values,offset){
   }
   return count;
 }
-function sampleDart(shape,image,boardPoint){
+// Remember the appearance of each new dart relative to just before it landed.
+function sampleDart(shape,image,boardPoint,background=empty){
   const {pixels:component,axis,length,frontWidth,point}=shape;
-  const pixels=[];
-  const stride=Math.max(1,Math.ceil(component.length/96));
+  const pixels=[],fingerprint=[];
+  const stride=Math.max(1,Math.floor(component.length/160));
+  const currentShift=brightnessOffset(image,empty);
+  const oldShift=background===empty?unshifted:brightnessOffset(background,empty);
+  const shift=currentShift.map((value,i)=>value-oldShift[i]);
   for(let n=0;n<component.length;n+=stride){
-    const i=component[n];
-    const signal=colorDistance(image,empty,i);
-    if(signal>=9)pixels.push([i,signal]);
+    const i=component[n],k=i*4;
+    const signal=colorDistance(image,background,i,shift);
+    if(signal<16)continue;
+    pixels.push([i,signal]);
+    const old=[background[k],background[k+1],background[k+2]];
+    const [channel]=[0,1,2].sort((a,b)=>Math.abs(image[k+b]-old[b]-shift[b])-Math.abs(image[k+a]-old[a]-shift[a]));
+    // Store two scalar appearances rather than retaining a full frame per dart.
+    fingerprint.push([k+channel,old[channel]-oldShift[channel],image[k+channel]-currentShift[channel]]);
   }
-  return {boardPoint,point,axis,length,frontWidth,pixels};
+  if(fingerprint.length<8&&background!==empty)return sampleDart(shape,image,boardPoint,empty);
+  return {boardPoint,point,axis,length,frontWidth,pixels,fingerprint};
 }
-function dartGone(dart,image,offset){
-  if(!dart.pixels.length)return false;
-  const restored=dart.pixels.filter(([i,signal])=>
-    colorDistance(image,empty,i,offset)<=Math.max(8,Math.min(25,signal*.44))).length;
-  return restored/dart.pixels.length>=.76;
+function dartGone(dart,image,shift){
+  if(dart.fingerprint.length<8)return null;
+  let restored=0,present=0;
+  const residual=[];
+  for(const [k,before,after] of dart.fingerprint){
+    const current=image[k]-shift[k%4];
+    const signal=after-before,progress=(current-before)/signal;
+    if(Math.abs(current-before)<=Math.max(14,.46*Math.abs(signal))||progress<.18)restored++;
+    if(progress>=.65&&Math.abs(current-after)<=Math.max(13,.55*Math.abs(signal)))present++;
+    residual.push(Math.abs(current-before)/Math.max(22,Math.abs(signal)));
+  }
+  residual.sort((a,b)=>a-b);
+  return restored>=dart.fingerprint.length*.64 && present<=dart.fingerprint.length*.23 &&
+    residual[Math.floor(residual.length*.5)]<=.49;
+}
+function clearBoard(image,threshold,w){
+  const emptyShift=brightnessOffset(image,empty);
+  let uncertain=false;
+  for(const dart of tracked){
+    const gone=dartGone(dart,image,emptyShift);
+    if(gone===false)return false;
+    if(gone===null)uncertain=true;
+  }
+  // Coherent changes across the board still veto a clear (e.g. a hand in view).
+  if(areaInMotion(image,empty,emptyShift,Math.max(44,threshold+10),.026))return false;
+  // With no reliable dart signature, fall back to checking the full board:
+  // ignore speckles, but reject groups of strong, neighbouring changes.
+  if(!tracked.length||uncertain){
+    const limit=Math.max(32,threshold+8);
+    let dense=0;
+    for(const i of measuredPixels){
+      if(colorDistance(image,empty,i,emptyShift)<limit)continue;
+      let neighbours=0;
+      for(const delta of [-w,w,-1,1,-w-1,-w+1,w-1,w+1]){
+        if(colorDistance(image,empty,i+delta,emptyShift)>=limit)neighbours++;
+      }
+      if(neighbours>=3&&++dense>=30)return false;
+    }
+  }
+  return true;
 }
 async function observe(image,w,h,epoch) {
   if(armPending){referenceFrame(image);return;}
@@ -904,31 +949,16 @@ async function observe(image,w,h,epoch) {
   movingFrames=quiet===0?movingFrames+1:0;
   if(movingFrames===10)detectStatus('Große Bildänderung · Blick auf die Scheibe freihalten','checking');
   if(quiet===2&&cameraState.textContent.startsWith('Große Bildänderung'))detectStatus('Erkennung bereit','ready');
-  if(quiet<(robust?3:2)){candidate=null;clearFrames=0;return;}
+  if(quiet<(robust?3:2)){candidate=null;clearFrames=0;hub.occupied(id);return;}
   if(tracked.length || awaitingClear || rearmRequested || (!hub.testing&&turnLocked())){
-    const offset=brightnessOffset(image,empty);
-    const fromEmpty=difference(image,empty,threshold,null,offset);
-    const gone=tracked.filter(dart=>dartGone(dart,image,offset)).length;
-    const almostEmpty=fromEmpty<=Math.max(6,Math.min(minPixels-3,measuredPixels.length*.00016));
-    const sampledClear=tracked.length>0 && gone===tracked.length && fromEmpty<=measuredPixels.length*.025;
-    // Distinguish isolated video noise from a connected remnant of a dart.
-    let clearEnough=almostEmpty;
-    if(!clearEnough && (sampledClear||fromEmpty<measuredPixels.length*.008)){
-      let dense=0;
-      for(const i of measuredPixels){
-        if(colorDistance(image,empty,i,offset)<threshold)continue;
-        let neighbours=0;
-        for(const step of [-w-1,-w,-w+1,-1,1,w-1,w,w+1]){
-          if(colorDistance(image,empty,i+step,offset)>=threshold)neighbours++;
-        }
-        if(neighbours>=2&&++dense>=6)break;
-      }
-      clearEnough=dense<6 && (!tracked.length||gone===tracked.length);
-    }
-    if(clearEnough&&(!tracked.length||gone===tracked.length)){
-      if(++clearFrames<4)return;
-      setReference(image);hub.clear(id);
-      detectStatus('Leere Scheibe erkannt – Kamera bereit.','ready');
+    if(clearBoard(image,threshold,w)){
+      const now=performance.now();
+      if(!clearFrames++)clearSince=now;
+      if(clearFrames<4||now-clearSince<390)return;
+      setReference(image);
+      hub.feed(id,true);
+      hub.clear(id);
+      detectStatus('Scheibe frei · Erkennung bereit','ready');
       return;
     }
     clearFrames=0;
@@ -1019,11 +1049,11 @@ async function observe(image,w,h,epoch) {
   const shadow=darker>shape.pixels.length*.9&&peak<Math.max(45,threshold*2);
   const review=shadow?'Möglicher Schatten':nearDart?'Darts sehr dicht':nearWire?'Nahe am Draht':shape.length<11?'Wenig Bildinformation':hit[0]===0?'Fehlwurf prüfen':'';
   hub.hit(id,{turn:shotTurn,start:onset,label,point:boardPoint,position:boardPoint,error:margin,review});
-  tracked.push(sampleDart(shape,image,boardPoint));
+  tracked.push(sampleDart(shape,image,boardPoint,reference));
   motionWindow=0;
   reference=image;lastPoint=stable;candidate=null;
   if((!hub.testing&&turnLocked()))detectStatus('Aufnahme abgeschlossen · Darts entfernen','waiting');
-  else detectStatus('Dart erkannt · '+label+(review?' · '+review:''),review?'review':'hit');
+  else detectStatus('Dart erkannt · '+label,'hit');
 }
 
 function drawCalibration(){

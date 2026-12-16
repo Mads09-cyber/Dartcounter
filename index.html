@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0D1210">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=16.0">
+<link rel="stylesheet" href="style.css?v=16.1">
 <style>
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
@@ -55,7 +55,7 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
   </div>
   <p id="ball-status" aria-live="polite" hidden></p>
   <p id="game-status" aria-live="polite"></p>
-  <p id="review-status" hidden>Gelb markierte Darts kannst du nach der Aufnahme antippen und korrigieren.</p>
+  <p id="review-status" aria-live="polite" hidden>Gelb markierte Darts prüfen: Bei Bedarf antippen und korrigieren, dann Darts herausziehen.</p>
 </section>
 <div id="training-board-wrap" hidden><details open class="panel"><summary>Zielscheibe</summary><canvas id="training-board" width="360" height="360" role="img"></canvas></details></div>
 <section class="entry" aria-label="Treffer korrigieren oder eingeben">
@@ -77,7 +77,7 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
   <p id="entry-status" role="status"></p><p id="duo-state" class="muted"></p>
   <div class="actions camera-readiness">
     <span id="camera-state" role="status"></span><span id="secondary-status" role="status" hidden></span>
-    <button id="board-cleared" type="button" hidden>Scheibe ist leer</button>
+    <button id="board-cleared" type="button" hidden>Scheibe erneut prüfen</button>
     <button id="recover-video" type="button" hidden>Livebild neu starten</button>
   </div>
 </section>
@@ -261,33 +261,23 @@ Gast</textarea></label>
   <p class="muted" id="capture-size">Vor dem Kalibrieren auswählen. Bei stockendem Bild HD testen.</p>
   <div class="actions"><button id="sender-start">Kamera starten</button><button id="sender-forget">Kopplung auf diesem Handy vergessen</button></div>
   <p id="sender-state" role="status"></p>
-  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 16</p>
+  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 16.1</p>
   <video id="sender-preview" playsinline muted></video>
 </section>
 <script type="application/x-frog" data-app="vision.js?v=16.0"></script>
 <script type="application/x-frog" data-app="football.js?v=13.1"></script>
 <script type="application/x-frog" data-app="game.js?v=13.1"></script>
 <script type="application/x-frog" data-app="training-board.js?v=13.1"></script>
-<script type="application/x-frog" data-app="score.js?v=13.1"></script>
-<script type="application/x-frog" data-app="fusion.js?v=13.1"></script>
-<script type="application/x-frog" data-app="duo.js?v=16.0"></script>
-<script type="application/x-frog" data-app="phone.js?v=16.0"></script>
-<script type="application/x-frog" data-app="camera.js?v=16.0"></script>
+<script type="application/x-frog" data-app="score.js?v=16.1"></script>
+<script type="application/x-frog" data-app="fusion.js?v=16.1"></script>
+<script type="application/x-frog" data-app="duo.js?v=16.1"></script>
+<script type="application/x-frog" data-app="phone.js?v=16.1"></script>
+<script type="application/x-frog" data-app="camera.js?v=16.1"></script>
 <script type="application/x-frog" data-app="pairing.js?v=16.0"></script>
 <script type="application/x-frog" data-app="stats-data.js?v=13.1"></script>
 <script type="application/x-frog" data-app="stats-ui.js?v=13.1"></script>
-<script type="application/x-frog" data-app="ui.js?v=13.1"></script>
-<dialog id="check-dart" aria-labelledby="check-reason">
-  <h2 id="check-reason">Treffer prüfen</h2>
-  <div class="actions" id="check-choices"></div>
-  <form id="check-edit">
-    <label for="check-input">Anderes Feld oder 0 für Fehlwurf</label>
-    <div class="input-row"><input id="check-input" placeholder="z. B. D16" required maxlength="12"><button>Korrigieren</button></div>
-    <p id="check-error" role="alert"></p>
-  </form>
-  <button type="button" class="secondary" id="check-dismiss">Verwerfen</button>
-</dialog>
-<script type="application/x-frog" data-app="design.js?v=16.0"></script><dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
+<script type="application/x-frog" data-app="ui.js?v=16.1"></script>
+<script type="application/x-frog" data-app="design.js?v=16.1"></script><dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
 <p>Für die Nutzungsstatistik senden wir Aufrufe, Spielstarts, Matchsiege und die Anzahl gebuchter Darts nach Eingabeart an Supabase. Eine zufällige Kennung pro Aufruf meldet aktive Sitzungen. Dabei fallen technische Verbindungsdaten wie die IP-Adresse an.</p>
 <p>Keine Spielernamen, Kamerabilder oder Trefferpositionen. Die Auswahl bleibt auf diesem Gerät gespeichert. Du kannst sie in den Einstellungen ändern. Spielen geht auch ohne Statistik.</p>
 <div class="actions"><button id="usage-off">Ablehnen</button><button id="usage-on">Zustimmen</button></div></dialog>

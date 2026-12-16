@@ -2,7 +2,7 @@
 @font-face{font-family:Barlow;src:url('barlow-condensed.woff') format('woff');font-weight:700;font-display:swap}
 :root{color-scheme:dark;--base:#0D1210;--surface:#151D19;--panel:#1D2822;--lime:#B5F34A;--green:#32C98A;--text:#F7F9F8;--muted:#94A39A;--line:#2A352F;--warn:#FFBB45;--red:#FF5656;--num:Barlow,system-ui;--head:68px;font:16px/1.4 system-ui,sans-serif;background:var(--base);color:var(--text);font-variant-numeric:tabular-nums}
 *{box-sizing:border-box;min-width:0}
-[hidden],.sender-mode .shell,.arena-heading,.exit-focus,.read-only .topbar,.read-only .arena>:not(.scoreboard),.read-only .scoreboard>:not(.players),.clean .bar,.clean .live,.clean .topbar,#review-status,#visit-label{display:none!important}
+[hidden],.sender-mode .shell,.arena-heading,.exit-focus,.read-only .topbar,.read-only .arena>:not(.scoreboard),.read-only .scoreboard>:not(.players),.clean .bar,.clean .live,.clean .topbar,#visit-label{display:none!important}
 body,h1,h2,p{margin:0}body{overflow-wrap:anywhere;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 h1,h2,b,button,.button,summary,.brand,.profile-link{font-family:Space,system-ui;font-weight:700}
 h1{font-size:clamp(28px,3vw,40px);letter-spacing:-.04em}h2{font-size:21px}
@@ -76,8 +76,11 @@ summary{background:none;padding:12px 0;color:var(--text)}details{border-top:1px 
 dialog{border:1px solid var(--line);width:min(94vw,610px);max-height:90dvh;color:inherit;overscroll-behavior:contain}
 dialog::backdrop{background:#000b}body:has(dialog[open]){overflow:hidden}
 #zoom{width:min(95vw,86dvh)}#zoom canvas,#arena-preview,#sender-preview{width:100%}.pad{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.pad button:nth-child(3){grid-column:span 3}.pad button:nth-last-child(2){grid-column:span 2}.pad button:last-child{grid-column:span 3}
-#entry-status,#settings-status,.needs-review,#check-error{color:var(--warn)}
-.entry>*+*{margin-top:12px}#check-choices button{width:100%}
+#entry-status,#settings-status,.needs-review,#review-status{color:var(--warn)}
+#review-status{font-size:.875rem;line-height:1.35;margin:.15rem 0 0;}
+.dart-list .needs-review{outline:2px solid var(--warn);outline-offset:-2px}
+.dart-list .dart:disabled{opacity:1}
+.entry>*+*{margin-top:12px}
 .clean .scoreboard,.read-only .scoreboard{display:block;height:100%}.clean .arena,.read-only .arena{height:95dvh;padding-top:12px}.clean .players,.read-only .players{height:90%}.clean .exit-focus{display:block!important;position:fixed;right:15px;bottom:8px}
 .read-only .player{align-items:center}
 .result{max-width:860px;text-align:center}

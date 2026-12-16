@@ -25,7 +25,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  const board=make('div',undefined,'face');
  $("training-board-wrap").replaceChildren($("training-board"));
  stage.append(board,$('training-board-wrap'),enlarge);
- right.append(q('.visit'),stage,$('ball-status'),$('game-status'));
+ right.append(q('.visit'),$('review-status'),stage,$('ball-status'),$('game-status'));
  const manual=btn('Manuelle Eingabe',()=>window.openEntry()),options=btn('',()=>more.showModal());
  options.ariaLabel='Weitere Optionen';options.append(icon('more'));manual.prepend(icon('pen'));$('undo').prepend(icon('undo'));
  bar.append($('undo'),manual,$('next'),options);
@@ -101,9 +101,11 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    manual.disabled=Scoreboard.locked();
    $('players').classList.toggle('long',config.names.some(n=>n.length>12));
    paint();summary();
-   if(game.winner!==null&&config.mode!=='segment'&&['hit','change'].includes(kind))route('result');
+   if(game.winner!==null&&!cameraFinish()&&config.mode!=='segment'&&['hit','change'].includes(kind))route('result');
  }
- window.addEventListener('score-render',e=>sync(e.detail));sync();
+ window.addEventListener('score-render',e=>sync(e.detail));
+ window.addEventListener('camera-match-cleared',()=>{if(config.mode!=='segment'&&document.body.dataset.view==='match')route('result');});
+ sync();
  const filters=$('stat-filters'),extra=make('div',undefined,'stat-filters extra'),toggle=btn('Weitere Filter',()=>{extra.hidden=!extra.hidden;toggle.textContent=extra.hidden?'Weitere Filter':'Weniger Filter'});
  extra.hidden=true;filters.after(extra);
  extra.append($('stat-mode').parentElement,$('stat-session').parentElement,$('stat-legs').parentElement,$('stat-shot-controls'));filters.append(toggle);

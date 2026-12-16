@@ -88,7 +88,7 @@ if(readOnly){
       const stack=target==='home'?[]:[...trail(),view].slice(-40);
       history.pushState({frogTrail:stack},'','#'+target);
     }
-    document.querySelectorAll('dialog[open]:not(#check-dart)').forEach(d=>d.close());
+    document.querySelectorAll('dialog[open]').forEach(d=>d.close());
     view=target;
     document.body.dataset.view=target;
     for(const [name,section] of views)section.hidden=name!==target;
@@ -132,14 +132,13 @@ if(readOnly){
       const order=['review','error','checking','waiting','hit','ready','setup','idle'];
       return (order.indexOf(a.dataset.state)+10)%10-(order.indexOf(b.dataset.state)+10)%10
     })[0];
-    const state=byId('check-dart').open?'review':status.dataset.state||'idle';
+    const state=status.dataset.state||'idle';
     chipStatus.dataset.state=state;
     chipStatus.querySelector('b').textContent=state==='error'&&/unterbrochen|Standbild/.test(status.textContent)?'Verbindung unterbrochen':cameraLabels[state]||cameraLabels.idle;
     chipStatus.title=status.textContent;
   }
   new MutationObserver(syncStatus).observe(statusText,{attributes:true,childList:true,subtree:true,characterData:true});
   new MutationObserver(syncStatus).observe(byId('b-camera-state'),{attributes:true,childList:true});
-  new MutationObserver(syncStatus).observe(byId('check-dart'),{attributes:true,attributeFilter:['open']});
   syncStatus();
   motion.checked=storageGet(motionKey)!=='off';
   function syncMotion(){
@@ -212,6 +211,7 @@ if(readOnly){
     }
     if(kind!=='hit')return;
     let title='', major=false;
+    if(cameraFinish())return;
     if(match.winner!==null){title='MATCH GEWONNEN';major=true;}
     else if(match.legWinner!==null){title=match.setWinner!==null?'SATZ GEWONNEN':'CHECKOUT · LEG GEWONNEN';major=true;}
     else if(match.hits.length===3 && !match.bust){
