@@ -175,7 +175,7 @@ function sender(){
 }
 function display(){
   const key='crazyfrog-display-v1';
-  let owner=saved(key), burst=0, busy=false, actionBusy=false, slotState='', approval, temp;
+  let owner=saved(key), burst=0, busy=false, actionBusy=false, slotState='', approval, temp, expired=false;
   const peers=new Map(), slots=byId('pairing-slots');
   const message=byId('pairing-message'), address=byId('signal-url');
   address.value=owner?.base||params.get('service')||'';
@@ -187,9 +187,25 @@ function display(){
     old.pc.close();
     window.DartCameras[slot].disconnect('paired-'+old.camera.id);
   }
-  function relay(route,data){
+  const expiredError=error=>error.status===401||/Anzeige nicht angemeldet/i.test(error.message||'');
+  function markExpired(){
+    expired=true;
+    byId('signal-save').textContent='Anzeige neu anmelden';
+    byId('pairing-invite').hidden=true;
+    tell('Anmeldung abgelaufen. Tippe auf „Anzeige neu anmelden“. Danach Kameras erneut koppeln.');
+  }
+  async function relay(route,data){
     if(!owner)throw Error('Zuerst die Adresse des Verbindungsdienstes speichern.');
-    return request(owner.base,route,data,owner.token);
+    if(expired)throw Error('Anmeldung abgelaufen. Tippe auf „Anzeige neu anmelden“.');
+    const activeOwner=owner;
+    try{return await request(activeOwner.base,route,data,activeOwner.token);}
+    catch(error){
+      if(expiredError(error)&&owner===activeOwner){
+        markExpired();
+        throw Error('Anmeldung abgelaufen. Tippe auf „Anzeige neu anmelden“.');
+      }
+      throw error;
+    }
   }
   function action(task){
     return async()=>{
@@ -202,10 +218,30 @@ function display(){
   }
   byId('signal-save').onclick=action(async()=>{
     const base=serviceUrl(address.value);
-    if(owner?.base===base){tell('Verbindungsdienst ist gespeichert.');return;}
+    const same=owner?.base===base;
+    if(same&&!expired){
+      try{
+        const {cameras}=await request(base,'/list',{},owner.token);
+        if(!Array.isArray(cameras))throw Error('Unerwartete Antwort des Verbindungsdienstes.');
+        tell('Anzeige angemeldet. Kamera hinzufügen.');
+        render(cameras);
+        return;
+      }catch(error){
+        if(!expiredError(error))throw error;
+        markExpired();
+      }
+    }
+    tell('Anzeige wird angemeldet …');
     const {token}=await request(base,'/create');
+    if(typeof token!=='string'||!token)throw Error('Der Verbindungsdienst hat keine Anmeldung vergeben.');
+    const renewed=same;
+    const updated={base,token};store(key,updated);
     for(const slot of peers.keys())drop(slot);
-    owner={base,token};store(key,owner);tell('Verbindungsdienst gespeichert. Kamera hinzufügen.');
+    owner=updated;expired=false;burst=0;slotState='';
+    byId('signal-save').textContent='Adresse speichern';
+    byId('pairing-invite').hidden=true;
+    render([]);
+    tell(renewed?'Anzeige neu angemeldet. Bitte neuen Kameralink erstellen.':'Verbindungsdienst gespeichert. Kamera hinzufügen.');
   });
   byId('pairing-help').onclick=action(async()=>{
     temp?.getTracks().forEach(track=>track.stop());
@@ -308,7 +344,7 @@ function display(){
     await relay('/offer',{id:camera.id,instance:camera.instance,round,sdp});
   }
   async function poll(){
-    if(!owner||busy)return;
+    if(!owner||busy||expired||actionBusy)return;
     busy=true;
     const displayOwner=owner;
     try{
@@ -322,7 +358,7 @@ function display(){
       const attempts=await Promise.allSettled(cameras.filter(camera=>camera.approved&&camera.ready).map(connect));
       for(const attempt of attempts)if(attempt.status==='rejected'&&attempt.reason?.status!==409)tell(attempt.reason?.message||'Verbindung fehlgeschlagen.');
     }catch(error){
-      if(++burst===2)tell('Verbindungsdienst vorübergehend nicht erreichbar. Erneuter Versuch läuft.');
+      if(owner===displayOwner&&!expired&&++burst===2)tell('Verbindungsdienst vorübergehend nicht erreichbar. Erneuter Versuch läuft.');
     }finally{busy=false;}
   }
   render([]);
