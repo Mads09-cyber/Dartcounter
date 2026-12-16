@@ -113,7 +113,7 @@ th,td{font-weight:500;border-bottom:1px solid var(--line);padding:10px}thead th{
 .duo-previews>div{display:grid;grid-template-columns:2fr 1fr;gap:14px;align-items:start}
 .duo-previews>div>*{grid-column:2}.duo-previews .camera-image{grid-column:1;grid-row:1/5}
 .camera-image>canvas{display:block;width:100%;background:#080b09;touch-action:none;border-radius:8px}
-.camera-image h2,.setup-steps,.camera-guide h2,.align-tip,.camera-view:not([data-step="1"]) .align-tip,.camera-view:not([data-step="0"]) .camera-source :is(.actions,details),.camera-view:not([data-step="2"]) :is([id$=calibrate],[id$=calibration-options]),.camera-view:not([data-step="3"]) [id$=arm]{display:none}
+.camera-image h2,.setup-steps,.camera-guide h2,.align-tip,.camera-view:not([data-step="1"]) .align-tip,.camera-view:not([data-step="0"]) .camera-source :is(.actions,details),.camera-view:not([data-step="2"]) :is([id$=calibrate],[id$=calibration-options]){display:none}
 .camera-view[data-step="1"] .align-tip{display:block}.camera-image>canvas{margin:0}
 .camera-guide .actions:empty{display:none}.camera-source select{flex:auto}
 #visit-flash{position:absolute;z-index:2;inset:0;background:var(--lime);color:var(--base);border-radius:12px;display:grid;place-items:center;font:700 42px var(--num);pointer-events:none;animation:pop .35s}
@@ -206,3 +206,49 @@ body[data-view=home] .topbar .route-tools{display:none}
  .gear{width:44px}
 }
 @media(max-width:359px){body:not([data-view=home]) .profile-link{display:none}}
+
+/* Non-modal live diagnostics and controls in the camera setup. */
+.camera-guide .live-check-controls{display:flex;gap:8px;margin-top:8px}
+.camera-guide>small{display:block;color:var(--muted);margin:8px 0}
+.camera-guide .live-check-controls button{font-size:13px;min-height:44px}
+
+.camera-view:not([data-step="2"]) .cal-live,.camera-view:not([data-step="2"]) [id$=calibration-options],.camera-image [id$=calibration-options]:empty{display:none}
+.camera-view .cal-live{display:grid;gap:8px}
+.camera-view .cal-live canvas{max-width:100%;width:162px;justify-self:center}
+.cal-live [id$=calibration-note],.test-area .test-result{color:var(--lime);font-weight:700}
+.cal-live [id$=freeze-calibration],.cal-live [id$=calibration-count]{font-size:14px}
+.cal-live .actions{gap:4px;justify-content:center}
+.cal-live .actions button{padding:9px;min-width:44px}
+.cal-live:not([hidden])~:is(small,.live-check-controls,[id$=status]){display:none!important}
+.camera-view .camera-guide:has(.cal-live:not([hidden])) [id$=calibrate]{display:none}
+.camera-view .camera-guide .actions:has([id$=calibrate][hidden]){display:none}
+.camera-view [id$=slot-caption]{line-height:1.4}
+.camera-view .camera-source:has([data-signal="ready"]) [id$=slot-caption]{color:var(--lime)}
+.camera-view .test-area{justify-content:space-between}
+.camera-view .test-area p{flex:1;min-width:150px}
+@media(min-width:931px){.camera-view[data-step="2"] .camera-image>canvas{max-height:62dvh}}
+@media(max-width:930px){
+ .camera-view[data-step="2"] .duo-previews>div{display:flex;flex-direction:column;gap:8px}
+ .camera-view[data-step="2"] .duo-previews>div>*{width:100%}
+ .camera-view[data-step="2"] .camera-image{order:-1}
+ .camera-view .cal-live canvas{width:120px}
+ .camera-view .camera-source:has([id$=calibrate]){padding:10px}
+}
+
+.backup-thumb{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.phone-mode{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--text);cursor:pointer}
+.phone-mode input{margin:0;flex-shrink:0}
+.camera-guide>p[role=status]:not([id]){display:none}
+.camera-view .camera-guide:has(.cal-live:not([hidden])) [id$=status]{display:none}
+.camera-view[data-step="2"] .cal-live label{font-size:0}
+.camera-view .cal-live select{font-size:16px}
+.camera-view .cal-live .actions{margin:0}
+.camera-view .cal-live [id$=freeze-calibration]{padding:6px 10px}
+.camera-view .cal-live [id$=anchor]{text-overflow:ellipsis}
+.camera-view .steps{scroll-margin-top:calc(var(--head) + 10px)}
+@media(min-width:931px){
+ .camera-view[data-step="2"] .duo-previews>div:has(.cal-live:not([hidden])) .camera-source{grid-row:2}
+ .camera-view[data-step="2"] .duo-previews>div:has(.cal-live:not([hidden])) .camera-guide{grid-row:1}
+ .camera-view[data-step="2"] .cal-live{gap:6px}
+ .camera-view[data-step="2"] .cal-live canvas{width:135px}
+}

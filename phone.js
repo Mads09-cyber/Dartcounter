@@ -1,0 +1,195 @@
+'use strict';
+// This channel is scoped to the already paired WebRTC connection. Render
+// only handles signalling. The display is the sole authority for the score.
+window.FrogPhone=(()=>{
+ const label='crazyfrog-sensor-16';
+ const now=()=>performance.now();
+ function send(dc,value){
+   if(dc?.readyState!=='open'||dc.bufferedAmount>131072)return false;
+   try{dc.send(JSON.stringify(value));return true;}catch{return false;}
+ }
+ function listen(dc,fn){
+   dc.onmessage=event=>{
+     if(typeof event.data!=='string'||event.data.length>65000)return;
+     let data;try{data=JSON.parse(event.data);}catch{return;}
+     if(data&&typeof data.type==='string')fn(data);
+   };
+ }
+ function sender(preview){
+   const note=document.getElementById('phone-analysis');
+   let channel=null,run=null,ctx={},lastControl=0,seq=0,engine=null,lastNotice='',sentAt=0;
+   let captureBusy=false,lastPreview=-Infinity;
+   const mini=document.createElement('canvas'),pen=mini.getContext('2d');
+   function post(type,props={}){
+     if(!run||now()-lastControl>2000)return;
+     send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
+   }
+   function closeRun(){
+     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 16';
+   }
+   const hub={
+     get running(){return !!run;},get testing(){return ctx.test;},
+     locked:()=>!!ctx.locked,turn:()=>ctx.turn,
+     hit(_,hit){
+       post('hit',{point:hit.point,error:hit.error,review:hit.review,elapsed:Math.max(0,now()-hit.start)});
+     },
+     clear(){post('clear');},occupied(){post('occupied');},
+     feed(_,ready){post('feed',{ready});},
+     disconnect(){post('feed',{ready:false});},
+     notice(message,state){
+       if(!run)return;
+       const text=message.slice(0,160);
+       if(lastNotice===text&&now()-sentAt<900)return;
+       lastNotice=text;sentAt=now;
+       note.textContent='Erkennung am Handy · '+text;
+       post('status',{text,state});
+     },
+     // Only requested when the display needs an independent preview.
+     sample(){
+       if(!ctx.preview||captureBusy||now()-lastPreview<180||channel?.bufferedAmount>16000||
+          !preview.videoWidth||!preview.videoHeight||now()-lastControl>1800)return;
+       const ratio=Math.min(1,576/Math.max(preview.videoWidth,preview.videoHeight));
+       const w=Math.round(preview.videoWidth*ratio),h=Math.round(preview.videoHeight*ratio);
+       if(mini.width!==w||mini.height!==h){mini.width=w;mini.height=h;}
+       const target=channel,when=ctx.stamp;
+       lastPreview=now();captureBusy=true;
+       try{
+         pen.drawImage(preview,0,0,w,h);
+         mini.toBlob(blob=>{
+           if(!blob||blob.size>44000||target!==channel){captureBusy=false;return;}
+           const read=new FileReader();
+           read.onloadend=()=>{
+             captureBusy=false;
+             if(target===channel&&channel.readyState==='open'&&channel.bufferedAmount<16000&&read.result)
+               send(channel,{type:'image',url:read.result,stamp:when});
+           };
+           read.readAsDataURL(blob);
+         },'image/jpeg',.52);
+       }catch{captureBusy=false;}
+     }
+   };
+   function accept(dc){
+     if(dc.label!==label)return;
+     if(!engine)engine=window.makePhoneCamera(hub);
+     closeRun();channel=dc;
+     dc.onclose=()=>{if(channel===dc){channel=null;closeRun();}};
+     listen(dc,m=>{
+       if(dc!==channel)return;
+       if(m.type==='sync'){
+         lastControl=now();ctx=m;
+         send(dc,{type:'hello',stamp:m.stamp,w:preview.videoWidth,h:preview.videoHeight});
+         if(run)engine.options(ctx);
+         return;
+       }
+       if(m.type==='stop'){if(m.run===run)closeRun();return;}
+       if(m.type==='start'&&m.run&&m.run!==run){
+         closeRun();ctx=m;lastControl=now();run=m.run;seq=0;
+         try{engine.start(m);}catch(e){post('failed',{text:e.message});closeRun();}
+       }
+       if(m.run!==run||!run)return;
+       if(m.type==='advance')engine.advance();
+       if(m.type==='clear-check')engine.check();
+     });
+   }
+   setInterval(()=>{if(run&&(now()-lastControl>4500||channel?.readyState!=='open'))closeRun();},900);
+   return {accept,stop(){channel=null;closeRun();}};
+ }
+ function receiver(id,api){
+   const hub=window.DuoDarts;
+   let channel=null,run=null,active=false,lastSignal=-Infinity,lastFeed=-Infinity;
+   let serial=0,ready=false,dimensions=null,pendingImage=false,error=false;
+   const settings=()=>({turn:hub.turn(),locked:Scoreboard.locked(),test:hub.testing,
+     stamp:now(),preview:api.needPreview(),...api.options()});
+   function sync(){
+     if(channel?.readyState!=='open')return;
+     const s=settings();
+     send(channel,{type:'sync',...s});
+   }
+   function stop(){
+     if(run){
+       send(channel,{type:'stop',run});
+       hub.disconnect(id);
+     }
+     run=null;serial=0;ready=false;error=false;lastFeed=-Infinity;
+   }
+   function detach(){
+     stop();channel=null;active=false;dimensions=null;lastSignal=-Infinity;api.link(false);
+   }
+   function start(cal){
+     if(!active||channel?.readyState!=='open'||!cal)return false;
+     stop();
+     run=crypto.randomUUID();lastFeed=now();
+     if(!send(channel,{type:'start',run,...settings(),...cal})){stop();return false;}
+     return true;
+   }
+   function message(m){
+     const age=now()-m.stamp;
+     if(!Number.isFinite(age)||age<0||age>2000)return;
+     if(m.type==='hello'){
+       if(!Number.isInteger(m.w)||!Number.isInteger(m.h)||m.w<=0||m.h<=0||m.w>16384||m.h>16384)return;
+       lastSignal=now();dimensions=[m.w,m.h];
+       if(!active){active=true;api.link(true);}
+       return;
+     }
+     if(m.type==='image'&&!pendingImage&&active&&api.needPreview()&&typeof m.url==='string'&&m.url.startsWith('data:image/jpeg;base64,')){
+       const img=new Image(),dc=channel;
+       pendingImage=true;
+       img.onload=()=>{
+         pendingImage=false;
+         if(channel===dc&&active&&api.needPreview()&&now()-m.stamp<1800)api.paint(img,dimensions);
+       };
+       img.onerror=()=>{pendingImage=false;};img.src=m.url;
+       return;
+     }
+     if(!run||m.run!==run||!Number.isSafeInteger(m.seq)||m.seq<=serial)return;
+     serial=m.seq;
+     if(m.type==='failed'){stop();api.failed(String(m.text).slice(0,140));return;}
+     if(m.type==='status'){
+       if(typeof m.text!=='string')return;
+       const currentStatus=m.text.slice(0,160);
+       api.state(currentStatus,['setup','ready','review','checking','error','hit','waiting','idle'].includes(m.state)?m.state:'idle');
+       return;
+     }
+     if(m.type==='feed'){
+       const wasLost=error;
+       lastFeed=now();ready=m.ready===true;error=false;
+       hub.feed(id,ready);
+       api.heartbeat(ready,wasLost);
+       return;
+     }
+     if(m.turn!==hub.turn()||now()-lastFeed>1500)return;
+     if(m.type==='occupied'){hub.occupied(id);return;}
+     if(m.type==='clear'){hub.clear(id);api.mark(null);return;}
+     if(m.type!=='hit'||!ready||!Array.isArray(m.point)||m.point.length!==2||
+       !m.point.every(Number.isFinite)||Math.hypot(...m.point)>190||!Number.isFinite(m.error)||!Number.isFinite(m.elapsed))return;
+     const hit=Darts.score(...m.point);
+     const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
+     hub.hit(id,{turn:m.turn,start:now()-Math.min(4000,Math.max(0,m.elapsed)),point:m.point,position:m.point,
+       label,error:Math.max(1,Math.min(20,m.error)),review:typeof m.review==='string'?m.review.slice(0,90):''});
+     api.mark(m.point);sync();
+   }
+   function attach(dc){
+     detach();if(!dc)return;
+     channel=dc;
+     listen(dc,m=>{if(channel===dc)message(m);});
+     dc.onopen=()=>{if(channel===dc)sync();};
+     dc.onclose=()=>{if(channel===dc){const wasOn=!!run;detach();if(wasOn)api.lost();}};
+     sync();
+   }
+   setInterval(()=>{
+     if(!channel)return;
+     sync();
+     if(run&&now()-lastFeed>2500&&!error){
+       error=true;ready=false;hub.disconnect(id);
+       api.state('Kein neues Analysebild vom Handy','error');
+     }
+     if(active&&now()-lastSignal>4800){const wasOn=!!run;detach();if(wasOn)api.lost();}
+   },400);
+   window.addEventListener('score-render',()=>queueMicrotask(sync));
+   window.addEventListener('camera-test-change',sync);
+   window.addEventListener('manual-advance',()=>{sync();if(run)send(channel,{type:'advance',run});});
+   return {attach,detach,start,stop,sync,check(){if(run)send(channel,{type:'clear-check',run});},
+     get running(){return !!run;},get active(){return active;},get fresh(){return !!run&&now()-lastFeed<1800;}};
+ }
+ return {label,sender,receiver};
+})();

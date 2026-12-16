@@ -64,6 +64,7 @@ function sender(){
   if(!quality.value)quality.value='720';
   let activeQuality=quality.value;
   const preview=byId('sender-preview');
+  const sensor=FrogPhone.sender(preview);
   let monitoredPeer=null, lastEncoded=null, encodedAt=0, lastRestart=0, monitoring=false;
   async function checkSender(){
     if(monitoring||document.hidden||!stream||pc?.connectionState!=='connected')return;
@@ -147,6 +148,8 @@ function sender(){
         pc?.close();
         const connection=rtc();
         pc=connection;
+        sensor.stop();
+        connection.ondatachannel=event=>{if(pc===connection)sensor.accept(event.channel);};
         connection.onconnectionstatechange=()=>{
           if(pc!==connection)return;
           if(connection.connectionState==='connected')report('Kamera '+linked.slot+' sendet live.');
@@ -198,7 +201,7 @@ function sender(){
     finally{byId('sender-start').disabled=false;}
   };
   byId('sender-forget').onclick=()=>{
-    registration=null;store(key,null);pc?.close();pc=null;round=null;
+    sensor.stop();registration=null;store(key,null);pc?.close();pc=null;round=null;
     stream?.getTracks().forEach(track=>track.stop());stream=null;byId('sender-preview').srcObject=null;
     byId('capture-size').textContent='Kamera getrennt';
     report('Kopplung auf diesem Handy entfernt.');
@@ -366,9 +369,11 @@ function display(){
         tell('Kamera '+camera.slot+' · Netzwerkverbindung fehlgeschlagen. Neuversuch läuft.');
       }
     };
+    let sensor=null;
+    try{sensor=pc.createDataChannel(FrogPhone.label);}catch{}
     pc.ontrack=event=>{
       if(peers.get(camera.slot)!==link)return;
-      window.DartCameras[camera.slot].setStream(event.streams[0]||new MediaStream([event.track]),'paired-'+camera.id)
+      window.DartCameras[camera.slot].setStream(event.streams[0]||new MediaStream([event.track]),'paired-'+camera.id,sensor)
         .catch(error=>tell(error.message));
     };
     pc.addTransceiver('video',{direction:'recvonly'});

@@ -113,10 +113,12 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  q('.duo-previews').before(wizard,slots,pair);
  let step=0;
  function choose(i){
-   stopTest();cams.dataset.step=step=i;
+   cams.dataset.step=step=i;
+   if(i===3)startTest();else stopTest();
    [...wizard.children].forEach((el,k)=>el.setAttribute('aria-pressed',k===i));
    pair.hidden=i!==0;
    next.textContent=i===3?'Zum Match':'Weiter →';
+   next.hidden=i===3;
  }
  function slot(i){
    $('camera-panel').hidden=i===1;$('b-camera-panel').hidden=!i;
@@ -129,6 +131,24 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    const panel=$(prefix+'camera-panel'),expert=make('details'),diag=$(prefix+'slot-caption').nextElementSibling;
    expert.append(make('summary','Diagnose & Experteneinstellungen'),diag,...panel.querySelectorAll('.camera-guide label'));
    panel.append(expert);
+   expert.append($(prefix+'arm'));
+   const cameraGuide=panel.querySelector('.camera-guide');
+   const cal=$(prefix+'calibrate');
+   cal.textContent='Live kalibrieren';
+   cal.classList.add('primary');
+   const anchor=$(prefix+'anchor');
+   [...anchor.options].forEach((opt,n)=>opt.textContent=n===8?'9 · Bull':(n+1)+' · '+(n<4?'Doppel ':'Triple ')+opt.textContent.split('zwischen ').pop().replace(' und ',' / '));
+   const options=$(prefix+'calibration-options');
+   const controls=make('div',undefined,'cal-live');
+   controls.append($(prefix+'calibration-note'),$(prefix+'calibration-count'),$(prefix+'save-calibration'),$(prefix+'freeze-calibration'));
+   cameraGuide.prepend(controls);
+   const monitor=()=>{
+     controls.hidden=options.hidden;cal.hidden=!options.hidden;
+     if(!options.hidden&&options.querySelector('label')){
+       controls.prepend($(prefix+'calibration-note'),options.querySelector('label'),$(prefix+'anchor'),$(prefix+'anchor-zoom'),options.querySelector('.actions'));
+     }
+   };
+   new MutationObserver(monitor).observe(options,{attributes:true,attributeFilter:['hidden']});monitor();
    const msg=$(prefix+'status'),initial=msg.textContent;
    const update=()=>msg.toggleAttribute('data-initial',msg.textContent===initial);
    new MutationObserver(update).observe(msg,{childList:true});update();
@@ -140,17 +160,31 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    ['loadeddata','playing','emptied'].forEach(event=>video.addEventListener(event,refresh));refresh();
    panel.querySelector('.camera-image').append(make('p','Die gesamte Scheibe muss sichtbar sein.','align-tip'));
  });
- const output=make('p','','test-result'),test=btn('Test ohne Wertung starten',()=>{
-   if(DuoDarts.testing)return stopTest();
-   if(!DuoDarts.test(true)){output.textContent='Erst den aktuellen Treffer prüfen.';return}
-   test.textContent='Test beenden';output.textContent='Test aktiv · Probewürfe werden nicht gebucht.';
- });
+ const output=make('p','','test-result');
+ output.setAttribute('role','status');
+ const test=btn('Test ohne Wertung starten',()=>DuoDarts.testing?stopTest():startTest());
+ function startTest(){
+   if(!DuoDarts.testing&&!DuoDarts.test(true)){
+     output.textContent='Erst den aktuellen Treffer prüfen.';return;
+   }
+   test.textContent='Test beenden';
+   output.textContent='Test ohne Wertung · bei „Erkennung bereit“ werfen.';
+ }
  function stopTest(){
    if(DuoDarts.testing)DuoDarts.test(false);
    output.textContent='';test.textContent='Test ohne Wertung starten';
  }
  const testArea=make('div',undefined,'test-area');testArea.append(test,output);
- window.addEventListener('camera-trial',e=>output.textContent='Test · '+e.detail);
- new MutationObserver(()=>{if(document.body.dataset.view!=='camera')stopTest()}).observe(document.body,{attributes:true,attributeFilter:['data-view']});
- cams.append(testArea,next);choose(0);slot(0);
+ window.addEventListener('board-calibrated',e=>{
+   slot(e.detail==='B'?1:0);choose(3);
+   wizard.scrollIntoView({block:'nearest'});
+ });
+ window.addEventListener('camera-trial',e=>{
+   if(DuoDarts.testing)output.textContent='Probewurf · '+e.detail;
+ });
+ new MutationObserver(()=>{
+   if(document.body.dataset.view!=='camera')stopTest();
+   else if(step===3)startTest();
+ }).observe(document.body,{attributes:true,attributeFilter:['data-view']});
+ slots.after(testArea);cams.append(next);choose(0);slot(0);
 })();

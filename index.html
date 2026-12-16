@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0D1210">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=15.3">
+<link rel="stylesheet" href="style.css?v=16.0">
 <style>
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
@@ -176,7 +176,7 @@ Gast</textarea></label>
     <a class="button secondary" id="sender-link" target="_blank" rel="noopener">Kameralink öffnen</a>
     <button id="copy-invite" type="button">Kameralink kopieren</button>
   </section>
-  <p class="muted">Beide Kameras auf dieselbe Scheibe richten. Nimm eine Perspektive leicht von links, die andere leicht von rechts. Beim Wiederöffnen die leere Scheibe pro Kamera neu erfassen.</p>
+  <p class="muted">Beide Kameras auf dieselbe Scheibe richten. Nimm eine Perspektive leicht von links, die andere leicht von rechts. Beim Verbinden die Scheibe frei lassen. Die Referenz wird automatisch erstellt.</p>
 </section>
 <div class="duo-previews"><div id="camera-panel"><section class="camera-source panel"><h2>Kamera A</h2><p id="slot-caption" class="muted" role="status">Kamera getrennt</p>  <section class="actions">
     <select id="devices" aria-label="Kamera"><option value="">Rückkamera / Standard</option></select>
@@ -190,6 +190,7 @@ Gast</textarea></label>
   </details>
 </section><section class="camera-image panel"><h2>Kamera & Drahtschablone</h2>  <canvas id="board" aria-label="Kamerabild und Kalibrierung"></canvas>
   <div id="calibration-options" hidden>
+    <button type="button" id="freeze-calibration">Bild zum Markieren anhalten</button>
     <p id="calibration-note" role="status"></p>
     <label for="anchor">Drahtpunkt wählen</label>
     <select id="anchor"></select>
@@ -201,11 +202,11 @@ Gast</textarea></label>
       <button id="nudge-right" aria-label="Drahtpunkt einen Bildpixel nach rechts">→</button>
     </div>
     <p id="calibration-count"></p>
-    <button id="save-calibration" disabled>Kalibrierung speichern</button>
+    <button id="save-calibration" class="primary" disabled>Speichern &amp; testen</button>
   </div>
-</section><section class="camera-guide panel"><h2>Scheibe einrichten</h2><ol class="setup-steps"><li>Kamera fest ausrichten. Die ganze Scheibe muss sichtbar sein.</li><li>Vier Kreuzungen am Doppelring, vier am Triplering und die Bull-Mitte markieren.</li><li>Kalibrierung speichern, Darts herausziehen und die leere Scheibe erfassen.</li></ol>  <p id="status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
+</section><section class="camera-guide panel"><h2>Scheibe einrichten</h2><ol class="setup-steps"><li>Kamera fest ausrichten. Die ganze Scheibe muss sichtbar sein.</li><li>Vier Kreuzungen am Doppelring, vier am Triplering und die Bull-Mitte markieren.</li><li>Alle Darts entfernen. Nach dem Speichern startet der Test automatisch.</li></ol>  <p id="status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
   <section class="actions">
-    <button id="calibrate">Scheibe kalibrieren</button><button id="arm">Leere Scheibe erfassen</button>
+    <button id="calibrate">Scheibe kalibrieren</button><button type="button" id="arm">Referenz erneuern</button>
     <label>Spitze im Bild <select id="direction"><option value="0,-1">oben</option><option value="0,1">unten</option><option value="-1,0">links</option><option value="1,0">rechts</option></select></label>
   </section>
 </section></div><div id="b-camera-panel"><section class="camera-source panel"><h2>Kamera B</h2><p id="b-slot-caption" class="muted" role="status">Kamera getrennt</p>
@@ -221,6 +222,7 @@ Gast</textarea></label>
   </details>
 </section><section class="camera-image panel"><h2>Kamera & Drahtschablone</h2>  <canvas id="b-board" aria-label="Kamerabild und Kalibrierung"></canvas>
   <div id="b-calibration-options" hidden>
+    <button type="button" id="b-freeze-calibration">Bild zum Markieren anhalten</button>
     <p id="b-calibration-note" role="status"></p>
     <label for="b-anchor">Drahtpunkt wählen</label>
     <select id="b-anchor"></select>
@@ -232,11 +234,11 @@ Gast</textarea></label>
       <button id="b-nudge-right" aria-label="Drahtpunkt einen Bildpixel nach rechts">→</button>
     </div>
     <p id="b-calibration-count"></p>
-    <button id="b-save-calibration" disabled>Kalibrierung speichern</button>
+    <button id="b-save-calibration" class="primary" disabled>Speichern &amp; testen</button>
   </div>
-</section><section class="camera-guide panel"><h2>Scheibe einrichten</h2><ol class="setup-steps"><li>Kamera fest ausrichten. Die ganze Scheibe muss sichtbar sein.</li><li>Vier Kreuzungen am Doppelring, vier am Triplering und die Bull-Mitte markieren.</li><li>Kalibrierung speichern, Darts herausziehen und die leere Scheibe erfassen.</li></ol>  <p id="b-status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
+</section><section class="camera-guide panel"><h2>Scheibe einrichten</h2><ol class="setup-steps"><li>Kamera fest ausrichten. Die ganze Scheibe muss sichtbar sein.</li><li>Vier Kreuzungen am Doppelring, vier am Triplering und die Bull-Mitte markieren.</li><li>Alle Darts entfernen. Nach dem Speichern startet der Test automatisch.</li></ol>  <p id="b-status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
   <section class="actions">
-    <button id="b-calibrate">Scheibe kalibrieren</button><button id="b-arm">Leere Scheibe erfassen</button>
+    <button id="b-calibrate">Scheibe kalibrieren</button><button type="button" id="b-arm">Referenz erneuern</button>
     <label>Spitze im Bild <select id="b-direction"><option value="0,-1">oben</option><option value="0,1">unten</option><option value="-1,0">links</option><option value="1,0">rechts</option></select></label>
   </section>
 </section></div></div>
@@ -259,17 +261,19 @@ Gast</textarea></label>
   <p class="muted" id="capture-size">Vor dem Kalibrieren auswählen. Bei stockendem Bild HD testen.</p>
   <div class="actions"><button id="sender-start">Kamera starten</button><button id="sender-forget">Kopplung auf diesem Handy vergessen</button></div>
   <p id="sender-state" role="status"></p>
+  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 16</p>
   <video id="sender-preview" playsinline muted></video>
 </section>
-<script type="application/x-frog" data-app="vision.js?v=13.1"></script>
+<script type="application/x-frog" data-app="vision.js?v=16.0"></script>
 <script type="application/x-frog" data-app="football.js?v=13.1"></script>
 <script type="application/x-frog" data-app="game.js?v=13.1"></script>
 <script type="application/x-frog" data-app="training-board.js?v=13.1"></script>
 <script type="application/x-frog" data-app="score.js?v=13.1"></script>
 <script type="application/x-frog" data-app="fusion.js?v=13.1"></script>
-<script type="application/x-frog" data-app="duo.js?v=13.1"></script>
-<script type="application/x-frog" data-app="camera.js?v=15.4"></script>
-<script type="application/x-frog" data-app="pairing.js?v=15.3"></script>
+<script type="application/x-frog" data-app="duo.js?v=16.0"></script>
+<script type="application/x-frog" data-app="phone.js?v=16.0"></script>
+<script type="application/x-frog" data-app="camera.js?v=16.0"></script>
+<script type="application/x-frog" data-app="pairing.js?v=16.0"></script>
 <script type="application/x-frog" data-app="stats-data.js?v=13.1"></script>
 <script type="application/x-frog" data-app="stats-ui.js?v=13.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=13.1"></script>
@@ -283,7 +287,7 @@ Gast</textarea></label>
   </form>
   <button type="button" class="secondary" id="check-dismiss">Verwerfen</button>
 </dialog>
-<script type="application/x-frog" data-app="design.js?v=13.1"></script><dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
+<script type="application/x-frog" data-app="design.js?v=16.0"></script><dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
 <p>Für die Nutzungsstatistik senden wir Aufrufe, Spielstarts, Matchsiege und die Anzahl gebuchter Darts nach Eingabeart an Supabase. Eine zufällige Kennung pro Aufruf meldet aktive Sitzungen. Dabei fallen technische Verbindungsdaten wie die IP-Adresse an.</p>
 <p>Keine Spielernamen, Kamerabilder oder Trefferpositionen. Die Auswahl bleibt auf diesem Gerät gespeichert. Du kannst sie in den Einstellungen ändern. Spielen geht auch ohne Statistik.</p>
 <div class="actions"><button id="usage-off">Ablehnen</button><button id="usage-on">Zustimmen</button></div></dialog>

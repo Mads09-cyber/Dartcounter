@@ -77,7 +77,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     get testing(){return testing},
     test(on){
       if(on&&(queue.length||fusion.waiting()))return false;
-      reset();testing=on;return true;
+      reset();testing=on;window.dispatchEvent(new Event('camera-test-change'));return true;
     },
     feed(id,ready){
       streams.set(id,{ready,at:now()});
