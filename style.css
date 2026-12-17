@@ -80,6 +80,11 @@ dialog::backdrop{background:#000b}body:has(dialog[open]){overflow:hidden}
 #review-status{font-size:.875rem;line-height:1.35;margin:.15rem 0 0;}
 #missing-visit{padding:.75rem;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 #missing-count{margin:0 0 .55rem;font-weight:700;color:var(--warn)}
+#pending-dart,#knockout{padding:.75rem;text-align:left}
+#pending-title,#knockout-title{font-size:1rem;margin:0 0 .55rem;color:var(--warn)}
+#pending-options,#pending-form,#knockout-form{margin-top:.55rem}
+#pending-field,#knockout-field{min-width:0;flex:1}
+#knockout-feedback{color:var(--warn)}
 #previous-review{display:flex;align-items:center;gap:.45rem .7rem;flex-wrap:wrap;font-size:.875rem;color:var(--muted)}
 #previous-darts button{min-height:36px;padding:4px 9px;display:inline-flex;align-items:center;gap:6px}
 #previous-darts .needs-review{border-color:var(--warn)}
@@ -89,6 +94,9 @@ dialog::backdrop{background:#000b}body:has(dialog[open]){overflow:hidden}
 .clean .scoreboard,.read-only .scoreboard{display:block;height:100%}.clean .arena,.read-only .arena{height:95dvh;padding-top:12px}.clean .players,.read-only .players{height:90%}.clean .exit-focus{display:block!important;position:fixed;right:15px;bottom:8px}
 .clean .live:has(#missing-visit:not([hidden])){display:block!important;position:fixed;z-index:5;inset:auto 12px max(66px,env(safe-area-inset-bottom)) 12px;margin:auto;max-width:520px}
 .clean .live:has(#missing-visit:not([hidden]))>:not(#missing-visit){display:none}
+.clean .live:has(#pending-dart:not([hidden])),.clean .live:has(#knockout:not([hidden])){display:block!important;position:fixed;z-index:5;inset:auto 12px max(66px,env(safe-area-inset-bottom)) 12px;margin:auto;max-width:520px}
+.clean .live:has(#pending-dart:not([hidden]))>:not(#pending-dart){display:none}
+.clean .live:has(#knockout:not([hidden]))>:not(#knockout){display:none}
 .read-only .player{align-items:center}
 .result{max-width:860px;text-align:center}
 .podium,.comparison{display:flex;align-items:center;justify-content:space-evenly}

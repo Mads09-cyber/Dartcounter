@@ -58,7 +58,7 @@ function nativeState(active,frozen=false){
   nativeFeed.title=frozen?'Kein neuer Videoframe':'Direktes Kamera-Livebild '+id;
 }
 const raw=document.createElement('canvas'), pixels=raw.getContext('2d',{willReadFrequently:true});
-const {fitBoard,wireDistance,score,readBoardColors,checkHitColor}=Darts;
+const {fitBoard,wireDistance,score,readBoardColors,checkHitColor,fieldLikelihoods}=Darts;
 const sectors=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
 const ray=(index,r)=>[r*Math.sin((index+.5)*Math.PI/10),-r*Math.cos((index+.5)*Math.PI/10)];
 const anchors=[...['Äußerer Doppeldraht','Äußerer Tripledraht'].flatMap((ring,k)=>[0,5,10,15].map(i=>({
@@ -149,7 +149,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.7';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.10';
   },
   heartbeat(ready,recovered){
     phoneImages++;
@@ -223,6 +223,7 @@ let movingFrames=0, clearFrames=0, clearSince=0, motionWindow=0, measuredPixels=
 let localStream, peer, points=[], transform, marking=false;
 let empty, reference, boardColors, previous, quiet=0, candidate, lastPoint;
 let lastTime=-1, awaitingClear=false, rearmRequested=null, canSetEmptyReference=false, tracked=[];
+let fallHistory=[],loss=null,recentHand=-Infinity,lastFallFrame=-Infinity;
 let clearTurn=null, clearConfirmed=false, removedThisTurn=false, lastClearReport=-Infinity;
 const referenceMismatch='Referenz passt nicht · wenn die Scheibe leer ist, bestätige das neue Bild';
 const defaultRearmLabel=()=>first?'Scheibe erneut prüfen':'Scheibe B erneut prüfen';
@@ -237,7 +238,7 @@ function disposeWorker(){
 }
 function searchDart(change,w,h,threshold,direction,options){
   if(!visionWorker){
-    visionWorker=new Worker('vision-worker.js?v=16.5');
+    visionWorker=new Worker('vision-worker.js?v=16.10');
     visionWorker.onmessage=({data})=>{
       const pending=workerPending;
       if(!pending||data.request!==pending.request)return;
@@ -763,6 +764,7 @@ function setReference(image){
   boardColors=readBoardColors(image,raw.width,raw.height,inverse);
   rearmButton.textContent=defaultRearmLabel();
   lastPoint=null;candidate=null;clearFrames=0;motionWindow=0;clearConfirmed=false;
+  fallHistory=[];loss=null;recentHand=lastFallFrame=-Infinity;
   rearmButton.hidden=false;
 }
 function beginReference(){
@@ -884,7 +886,7 @@ function sampleDart(shape,image,boardPoint,background=empty){
     fingerprint.push([k+channel,old[channel]-oldShift[channel],image[k+channel]-currentShift[channel],empty[k+channel]]);
   }
   if(fingerprint.length<8&&background!==empty)return sampleDart(shape,image,boardPoint,empty);
-  return {boardPoint,point,axis,length,frontWidth,pixels,fingerprint};
+  return {boardPoint,point,axis,length,frontWidth,pixels,fingerprint,shaftOnly:shape.shaftOnly};
 }
 function dartGone(dart,image,shift){
   if(dart.fingerprint.length<8)return null;
@@ -928,6 +930,62 @@ function clearBoard(image,threshold,w){
   }
   return true;
 }
+function watchForFall(image,threshold,w,turn,broadMotion){
+  if(!hub.knock||!tracked.length||awaitingClear||rearmRequested||turnLocked()||hub.hold){
+    loss=null;
+    return false;
+  }
+  const model=window.DartFallModel;
+  const now=performance.now();
+  if(broadMotion&&quiet===0)recentHand=now;
+  if(now-lastFallFrame>450)fallHistory=[];
+  lastFallFrame=now;
+  const offset=brightnessOffset(image,empty);
+  const states=tracked.map(dart=>dartGone(dart,image,offset));
+  if(model){
+    fallHistory.push({at:now,present:tracked.filter((dart,i)=>states[i]===false).map(dart=>dart.shotId),
+      values:model.appearance(image,reference,empty,measuredPixels,w)});
+    fallHistory=fallHistory.filter(frame=>now-frame.at<=760);
+  }
+  const fallen=tracked.filter((dart,i)=>{
+    const gone=states[i];
+    if(gone===false)dart.handRemoval=false;
+    if(gone===true&&now-recentHand<900)dart.handRemoval=true;
+    return gone===true&&!dart.handRemoval;
+  });
+  if(!fallen.length||broadMotion){
+    loss=null;
+    return false;
+  }
+  const key=fallen.map(dart=>dart.shotId).join(',');
+  if(loss?.key!==key)loss={key,at:now,frames:0,before:[...fallHistory]};
+  candidate=null;
+  if(++loss.frames<3||now-loss.at<210)return true;
+  const clear=clearBoard(image,threshold,w);
+  const survivors=tracked.filter(dart=>!fallen.includes(dart));
+  const survivorView=survivors.length>0&&survivors.every(dart=>dartGone(dart,image,offset)===false);
+  const newPixel=k=>colorDistance(reference,empty,k)<18&&colorDistance(image,empty,k,offset)>=28;
+  const extraObject=survivorView&&measuredPixels.some(i=>
+    newPixel(i)&&[i-1,i+1,i-w,i+w].filter(newPixel).length>=3);
+  const samples=loss.before.map(frame=>frame.values);
+  const probableImpact=model&&model.probability(samples)>=.92;
+  // An incoming transient and a settled image with no new object allow a zero.
+  // Disappearance alone could be a hand outside the calibrated area.
+  const transient=loss.before.some(frame=>frame.values[2]>=.002&&
+    fallen.every(dart=>frame.present.includes(dart.shotId)))&&
+    fallHistory.filter(frame=>frame.at>=loss.at).slice(-2).every(frame=>frame.values[2]<.0006);
+  if(!hub.knock(id,{turn,shotIds:fallen.map(dart=>dart.shotId),
+    automatic:Boolean((clear||survivorView&&!extraObject)&&transient&&probableImpact)})){
+    loss=null;
+    return false;
+  }
+  tracked=survivors;
+  motionWindow=0;reference=image;loss=null;fallHistory=[];lastPoint=null;
+  clearFrames=0;clearConfirmed=false;
+  hub.occupied(id);
+  detectStatus('Herausgefallene Darts erkannt','review');
+  return true;
+}
 async function observe(image,w,h,epoch) {
   if(armPending){referenceFrame(image);return;}
   if(!previous||!empty)return;
@@ -942,6 +1000,7 @@ async function observe(image,w,h,epoch) {
   if(observationTurn!==clearTurn){
     clearTurn=observationTurn;
     clearFrames=0;clearConfirmed=false;removedThisTurn=false;
+    fallHistory=[];loss=null;recentHand=lastFallFrame=-Infinity;
   }
   const high=sensitivity.value==='high', robust=sensitivity.value==='robust';
   const threshold=Math.max(high?13:robust?24:19,noiseFloor-(high?5:0));
@@ -958,6 +1017,7 @@ async function observe(image,w,h,epoch) {
   // Coherent motion blocks the shape search while hands obscure the board.
   const broadMotion=still>measuredPixels.length*.012 &&
     areaInMotion(image,previous,illumination,Math.max(45,threshold+12),.008);
+  if(watchForFall(image,threshold,w,observationTurn,broadMotion))return;
   quiet=broadMotion?0:quiet+1;
   movingFrames=quiet===0?movingFrames+1:0;
   if(movingFrames===10)detectStatus('Große Bildänderung · Blick auf die Scheibe freihalten','checking');
@@ -1024,6 +1084,14 @@ async function observe(image,w,h,epoch) {
     candidate=null;return;
   }
   const emptyShift=brightnessOffset(image,empty);
+  // An old dart disappearing can briefly leave a dart-shaped difference.
+  // Keep the clear-board path above active, but don't score during removal.
+  if(tracked.some(dart=>dartGone(dart,image,emptyShift)===true)){
+    candidate=null;
+    motionWindow=0;
+    detectStatus('Darts entfernen · Scheibe wird geprüft','waiting');
+    return;
+  }
   const oldShift=brightnessOffset(reference,empty);
   for(const i of measuredPixels){
     if(!changed[i])continue;
@@ -1036,7 +1104,7 @@ async function observe(image,w,h,epoch) {
     if(before<=Math.max(9,now*.46))novel[i]=1;
   }
   const direction=byId('direction').value.split(',').map(Number);
-  const trackMotion=tracked.map(({point,axis,length,frontWidth,pixels})=>({point,axis,length,frontWidth,
+  const trackMotion=tracked.map(({point,axis,length,frontWidth,pixels,shaftOnly})=>({point,axis,length,frontWidth,shaftOnly,
     displaced:pixels.filter(([i])=>colorDistance(image,reference,i,referenceShift)>=threshold).length>=
       Math.max(4,pixels.length*.10)}));
   const settings={minPixels,minLength:high?8:11,ratio:high?2:2.6,alignment:.28,novel,tracks:trackMotion};
@@ -1075,7 +1143,13 @@ async function observe(image,w,h,epoch) {
   const nearWire=wireDistance(...measuredPoint)<=margin;
   const boardPoint=nearWire&&!shape.partial?checkHitColor(empty,w,h,stable,measuredPoint,margin,boardColors):measuredPoint;
   const usedColor=boardPoint!==measuredPoint;
-  const hit=score(...boardPoint);
+  const odds=nearWire||shape.partial?fieldLikelihoods(
+    usedColor?inverse(...boardPoint):stable,shape.axis,transform,margin,shape):[];
+  const likely=odds[0];
+  const confirmation=Boolean(shape.shaftOnly||
+    likely&&(nearWire||shape.partial)&&(likely.share<.8||likely.share-(odds[1]?.share||0)<.35));
+  const scoredPoint=likely&&Math.hypot(...likely.point)<=190?likely.point:boardPoint;
+  const hit=score(...scoredPoint);
   const nearDart=tracked.some(old=>Math.hypot(old.boardPoint[0]-boardPoint[0],old.boardPoint[1]-boardPoint[1])<Math.max(4,margin*1.6));
   const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
   // Match suggestions are limited to visible tips near a wire. The score uses the calibrated hit.
@@ -1083,24 +1157,35 @@ async function observe(image,w,h,epoch) {
     reference,image,w,h,stable,shape.axis,transform);
   const modelHit=modelPoint&&score(...modelPoint);
   const modelLabel=modelHit?(modelHit[0]===0?'0':modelHit[0]===25?'25':modelHit[1]):undefined;
-  // Flag soft, dark-only changes for review after the visit.
-  let darker=0, peak=0;
+  // Require a visible object for scoring. Reject soft, nearly achromatic shadows.
+  let darker=0, achromatic=0, peak=0;
   for(const pixel of shape.pixels){
-    const channel=pixel*4+1;
-    const delta=image[channel]-reference[channel]-referenceShift[1];
-    if(delta<0)darker++;
-    peak=Math.max(peak,Math.abs(delta));
+    const channel=pixel*4;
+    const dr=image[channel]-reference[channel]-referenceShift[0];
+    const dg=image[channel+1]-reference[channel+1]-referenceShift[1];
+    const db=image[channel+2]-reference[channel+2]-referenceShift[2];
+    if(dg<0)darker++;
+    if(Math.max(dr,dg,db)-Math.min(dr,dg,db)<=12)achromatic++;
+    peak=Math.max(peak,Math.abs(dr),Math.abs(dg),Math.abs(db));
   }
-  const shadow=darker>shape.pixels.length*.9&&peak<Math.max(45,threshold*2);
-  const review=shape.partial?'Spitze teilweise verdeckt':shadow?'Möglicher Schatten':
+  if(darker>shape.pixels.length*.9&&achromatic>shape.pixels.length*.85&&peak<Math.max(45,threshold*2)){
+    candidate=null;
+    motionWindow=0;
+    detectStatus('Schatten erkannt · kein Wurf gebucht','review');
+    return;
+  }
+  const review=shape.shaftOnly?'Spitze verdeckt':shape.partial?'Spitze teilweise verdeckt':
     usedColor?'Nahe am Draht · Farbhinweis genutzt':nearWire?'Nahe am Draht':
     nearDart?'Darts sehr dicht':shape.length<11?'Wenig Bildinformation':hit[0]===0?'Fehlwurf prüfen':'';
-  hub.hit(id,{turn:shotTurn,start:onset,label,point:boardPoint,position:boardPoint,error:margin,
-    partial:Boolean(shape.partial),review,modelLabel});
-  tracked.push(sampleDart(shape,image,boardPoint,reference));
+  const shotId=crypto.randomUUID();
+  hub.hit(id,{shotId,turn:shotTurn,start:onset,label,point:scoredPoint,position:scoredPoint,error:margin,
+    partial:Boolean(shape.partial),confirmation,odds:odds.slice(0,3).map(({label,share})=>({label,share})),review,modelLabel});
+  tracked.push({...sampleDart(shape,image,boardPoint,reference),shotId});
+  fallHistory=[];loss=null;
   motionWindow=0;
-  reference=image;lastPoint=usedColor?inverse(...boardPoint):stable;candidate=null;
+  reference=image;lastPoint=shape.shaftOnly?null:inverse(...scoredPoint);candidate=null;
   if((!hub.testing&&turnLocked()))detectStatus('Aufnahme abgeschlossen · Darts entfernen','waiting');
+  else if(confirmation)detectStatus('Neuer Dart erkannt · Feld prüfen','review');
   else detectStatus('Dart erkannt · '+label,'hit');
 }
 

@@ -68,6 +68,42 @@ function add(label,source='manuell',position,detection={origin:'manual'}){
   if(locked()){entryStatus('Beende die Aufnahme oder tippe auf einen Dart, um ihn zu korrigieren.');return false;}
   return commit([...actions,{type:'hit',key:DartGame.key(game),label:hit.label,source,id:crypto.randomUUID(),position,detection,...actionMeta()}], '', 'hit');
 }
+function matchCameraShots(camera,shotIds,queued){
+  const key=DartGame.key(game);
+  const detections=actions.filter(shot=>shot.type==='hit'&&shot.key===key).map(shot=>shot.detection);
+  detections.push(...queued.map(item=>item.meta));
+  return [...new Set(detections.flatMap(detection=>(detection?.readings||[])
+    .filter(r=>r.camera===camera&&shotIds.includes(r.shotId)).map(r=>r.shotId)))];
+}
+function knockouts(camera,shotIds,queued,newField,automatic){
+  if(locked())return false;
+  const key=DartGame.key(game);
+  const matched=new Set();
+  const fallen=detection=>{
+    for(const reading of detection?.readings||[]){
+      if(reading.camera===camera&&shotIds.includes(reading.shotId)){
+        matched.add(reading.shotId);
+        return true;
+      }
+    }
+    return false;
+  };
+  const decision=automatic?'automatic':'confirmed';
+  const change=shot=>({...shot,label:'0',position:undefined,detection:{...shot.detection,
+    previous:shot.label,reason:'Herausgeworfen',decision,modelLabel:undefined}});
+  const updated=actions.map(shot=>shot.type==='hit'&&shot.key===key&&fallen(shot.detection)?change(shot):shot);
+  for(const item of queued){
+    const shot={type:'hit',key,label:item.label,source:item.source,id:crypto.randomUUID(),
+      position:item.position,detection:item.meta,...actionMeta()};
+    updated.push(fallen(shot.detection)?change(shot):shot);
+  }
+  if(matched.size!==shotIds.length)return false;
+  const hit=DartGame.parseHit(newField);
+  if(!hit||game.hits.length+queued.length>=3)return false;
+  updated.push({type:'hit',key,label:hit.label,source:'Kamera '+camera,id:crypto.randomUUID(),
+    detection:{origin:'camera',decision,reason:hit.label==='0'?'Abpraller':'Dart blieb stecken'},...actionMeta()});
+  return commit(updated,'Herausgefallene Darts als 0 gewertet.','hit');
+}
 function advance(automatic=false){
   if(!game.hits.length || game.winner!==null)return false;
   if(!commit([...actions,{type:'end',key:DartGame.key(game),at:new Date().toISOString()}],'','end'))return false;
@@ -104,6 +140,45 @@ function renderEntry(){
   const button=byId('accept-model-tip');
   button.hidden=!suggestion;
   button.textContent=suggestion?'KI-Vorschlag '+suggestion+' übernehmen':'KI-Vorschlag übernehmen';
+}
+function refreshPending(){
+  const pending=window.DuoDarts?.pending;
+  const knock=window.DuoDarts?.knockPending;
+  byId('knockout').hidden=!knock||Boolean(pending);
+  const panel=byId('pending-dart');
+  panel.hidden=!pending;
+  const unresolved=Boolean(pending||knock);
+  byId('next').disabled=unresolved||!game.hits.length||(game.winner!==null&&!cameraFinish());
+  byId('all-thrown').disabled=unresolved||locked();
+  byId('miss').disabled=unresolved||locked();
+  byId('finish-training').disabled=unresolved;
+  if(knock)byId('knockout-title').textContent=knock.count===1?'Ein Dart ist verschwunden':'Mehrere Darts sind verschwunden';
+  else {
+    byId('knockout-field').value='';
+    byId('knockout-feedback').textContent='';
+  }
+  if(!pending){
+    byId('pending-field').value='';
+    byId('pending-feedback').textContent='';
+    return;
+  }
+  byId('pending-title').textContent=pending.count+' von 3 Darts erfasst · Feld unklar';
+  const options=pending.odds.filter(({share})=>share>=.01);
+  byId('pending-estimate').hidden=!options.length;
+  byId('pending-options').replaceChildren(...options.map(({label,share})=>{
+    const btn=make('button',label+' · ca. '+Math.round(share*100)+' %');
+    btn.type='button';
+    btn.onclick=()=>resolvePending(label);
+    return btn;
+  }));
+}
+function resolvePending(label){
+  if(window.DuoDarts?.resolve(label)){
+    byId('pending-field').value='';
+    byId('pending-feedback').textContent='';
+  }else if(window.DuoDarts?.pending){
+    byId('pending-feedback').textContent='Gültiges Feld eingeben, z. B. T20, D16, 25, Bull oder 0.';
+  }
 }
 function autoAction(hit){return actions.find(action=>action.id===hit.id&&action.detection?.origin==='camera');}
 function awaitingReview(hit){const d=autoAction(hit)?.detection;return Boolean(d?.reason&&d.decision==='automatic');}
@@ -247,8 +322,24 @@ function render(){
 
   byId('next').textContent=cameraFinish()?'Ergebnis ansehen':game.legWinner!==null?'Nächstes Leg':'Aufnahme beenden';
   renderEntry();
+  refreshPending();
 }
 
+byId('pending-form').onsubmit=event=>{
+  event.preventDefault();
+  resolvePending(byId('pending-field').value);
+};
+byId('discard-pending').onclick=()=>resolvePending(null);
+function resolveKnockout(label){
+  if(!window.DuoDarts?.resolveKnockout(label))
+    byId('knockout-feedback').textContent='Gültiges Feld eingeben oder den Fall als Herausziehen bestätigen.';
+}
+byId('knockout-fell').onclick=()=>resolveKnockout('0');
+byId('knockout-removed').onclick=()=>resolveKnockout(null);
+byId('knockout-form').onsubmit=event=>{
+  event.preventDefault();
+  resolveKnockout(byId('knockout-field').value);
+};
 byId('manual').onsubmit=event=>{
   event.preventDefault();
   const field=byId('hit'), hit=DartGame.parseHit(field.value);
@@ -261,6 +352,10 @@ byId('manual').onsubmit=event=>{
     });
     if(!commit(corrected,'Treffer korrigiert. Punkte und Statistiken wurden neu berechnet.'))return;
     selected=null;
+  }else if(window.DuoDarts?.pending){
+    if(!window.DuoDarts.resolve(hit.label))return;
+  }else if(window.DuoDarts?.knockPending){
+    if(!window.DuoDarts.resolveKnockout(hit.label))return;
   }else if(!add(hit.label))return;
   field.value='';
   byId('input-sheet')?.close();renderEntry();
@@ -416,5 +511,5 @@ function publish(kind){
 }
 if(readOnly){document.body.classList.add('read-only');document.title='CRAZYFROG DARTS · Live-Score';}
 window.Scoreboard={get game(){return game;},get actions(){return actions;},get revision(){return revision;},
-  get missingDarts(){return missingDarts;},setMissingDarts,locked,add,advance,repeatPractice};
+  get missingDarts(){return missingDarts;},setMissingDarts,locked,add,knockouts,matchCameraShots,advance,repeatPractice,refreshPending};
 settings();render();

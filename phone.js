@@ -3,6 +3,8 @@
 // only handles signalling. The display is the sole authority for the score.
 window.FrogPhone=(()=>{
  const label='crazyfrog-sensor-16';
+ const validField=value=>typeof value==='string'&&/^(?:0|25|Bull|[DT]?(?:20|1[0-9]|[1-9]))$/.test(value);
+ const validShotId=value=>typeof value==='string'&&/^[0-9a-f-]{36}$/.test(value);
  const now=()=>performance.now();
  function send(dc,value){
    if(dc?.readyState!=='open'||dc.bufferedAmount>131072)return false;
@@ -21,20 +23,22 @@ window.FrogPhone=(()=>{
    let captureBusy=false,lastPreview=-Infinity;
    const mini=document.createElement('canvas'),pen=mini.getContext('2d');
    function post(type,props={}){
-     if(!run||now()-lastControl>2000)return;
-     send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
+     if(!run||now()-lastControl>2000)return false;
+     return send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
    }
    function closeRun(){
-     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 16.7';
+     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 16.10';
    }
    const hub={
      get running(){return !!run;},get testing(){return ctx.test;},
      get watchClear(){return !!(ctx.watchClear??ctx.locked);},get hold(){return !!ctx.hold;},
      locked:()=>!!ctx.locked,turn:()=>ctx.turn,
      hit(_,hit){
-       post('hit',{point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
+       post('hit',{shotId:hit.shotId,point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
+         confirmation:hit.confirmation,odds:hit.odds,
          elapsed:Math.max(0,now()-hit.start)});
      },
+     knock(_,event){return post('knock',event);},
      clear(_,removed,turn){post('clear',{removed,turn});},occupied(){post('occupied');},
      feed(_,ready){post('feed',{ready});},
      disconnect(){post('feed',{ready:false});},
@@ -163,13 +167,25 @@ window.FrogPhone=(()=>{
      if(m.turn!==hub.turn()||now()-lastFeed>1500)return;
      if(m.type==='occupied'){hub.occupied(id);return;}
      if(m.type==='clear'){if(ready){hub.clear(id,m.removed===true,m.turn);api.mark(null);}return;}
+     if(m.type==='knock'){
+       if(ready&&Array.isArray(m.shotIds)&&m.shotIds.length>=1&&m.shotIds.length<=2&&
+         new Set(m.shotIds).size===m.shotIds.length&&m.shotIds.every(validShotId)){
+         hub.knock?.(id,{turn:m.turn,shotIds:m.shotIds,automatic:m.automatic===true});
+         api.mark(null);sync();
+       }
+       return;
+     }
      if(m.type!=='hit'||!ready||!Array.isArray(m.point)||m.point.length!==2||
        !m.point.every(Number.isFinite)||Math.hypot(...m.point)>190||!Number.isFinite(m.error)||!Number.isFinite(m.elapsed))return;
      const hit=Darts.score(...m.point);
      const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
-     hub.hit(id,{turn:m.turn,start:now()-Math.min(4000,Math.max(0,m.elapsed)),point:m.point,position:m.point,
+     const odds=Array.isArray(m.odds)?m.odds.slice(0,3).filter(option=>option&&validField(option.label)&&
+       Number.isFinite(option.share)&&option.share>0&&option.share<=1)
+       .map(({label,share})=>({label,share})):[];
+     hub.hit(id,{turn:m.turn,shotId:validShotId(m.shotId)?m.shotId:undefined,
+       start:now()-Math.min(4000,Math.max(0,m.elapsed)),point:m.point,position:m.point,
        label,error:Math.max(1,Math.min(20,m.error)),partial:m.partial===true,
-       modelLabel:typeof m.modelLabel==='string'&&/^(?:0|25|Bull|[DT]?(?:20|1[0-9]|[1-9]))$/.test(m.modelLabel)?m.modelLabel:undefined,
+       confirmation:m.confirmation===true,odds,modelLabel:validField(m.modelLabel)?m.modelLabel:undefined,
        review:typeof m.review==='string'?m.review.slice(0,90):''});
      api.mark(m.point);sync();
    }

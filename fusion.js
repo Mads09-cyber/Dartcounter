@@ -1,5 +1,5 @@
 (function(root){
-  function fusion({commit,turn,wait=460,late=2200}){
+  function fusion({commit,turn,onRefine,wait=460,late=2200}){
     let pending=[],recent=[],active=new Set(),epoch=turn(),lagB=0;
     const distance=(a,b)=>Math.hypot(a.point[0]-b.point[0],a.point[1]-b.point[1]);
     function reset(){
@@ -13,9 +13,19 @@
       if(hit.turn!==epoch || !active.has(hit.camera))return;
       hit={...hit,rawStart:hit.start,start:hit.start-(hit.camera==='B'?lagB:0),at:now};
       recent=recent.filter(item=>now-item.at<late);
-      const duplicate=recent.find(item=>item.turn===hit.turn&&!item.cameras.has(hit.camera)&&
-        Math.abs(item.start-hit.start)<=350&&distance(item,hit)<=Math.max(14,item.error+hit.error));
-      if(duplicate){duplicate.cameras.add(hit.camera);return;}
+      const duplicate=recent.find(item=>{
+        if(item.turn!==hit.turn||item.cameras.has(hit.camera))return false;
+        const timeGap=Math.abs(item.start-hit.start);
+        const separation=distance(item,hit);
+        // A delayed report of the same impact can differ by one field in the other view.
+        return (timeGap<=350&&separation<=Math.max(14,item.error+hit.error))||
+          (timeGap<=180&&separation<=28);
+      });
+      if(duplicate){
+        duplicate.cameras.add(hit.camera);
+        onRefine?.(duplicate.observation,hit);
+        return;
+      }
       if(recent.some(item=>!item.cameras.has(hit.camera)&&
           Math.abs(item.start-hit.start)<=late&&distance(item,hit)<=14)){
         hit.review='Mögliche Doppelmeldung';
@@ -41,12 +51,14 @@
           lagB=.75*lagB+.25*Math.max(-350,Math.min(350,measured));
         }
         const sameVisibility=partner&&Boolean(partner.partial)===Boolean(first.partial);
-        const usePartner=partner&&(sameVisibility?partner.error<first.error:!partner.partial);
+        const bothUncertain=Boolean(partner?.confirmation)===Boolean(first.confirmation);
+        const usePartner=partner&&(sameVisibility?
+          (bothUncertain?partner.error<first.error:!partner.confirmation):!partner.partial);
         const best=usePartner?partner:first;
         const reason=conflict?'Kameras weichen ab':readings.find(hit=>hit.review)?.review;
         const source='Kamera '+[...cameras].sort().join('+');
-        if(commit(best.label,source,best.position,{readings,reason,turn:epoch})){
-          recent.push({...best,at:now,cameras});
+        if(commit(best.label,source,best.position,{readings,picked:best,reason,turn:epoch})){
+          recent.push({...best,observation:best,at:now,cameras});
         }
       }
     }

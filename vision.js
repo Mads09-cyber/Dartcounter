@@ -96,6 +96,39 @@
     return colors;
   }
   function colorDistance(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);}
+  function fieldLikelihoods(point,axis,map,margin,{shaftOnly=false,partial=false}={}){
+    const [u,v]=axis;
+    const center=map(...point);
+    const localScale=(x,y)=>{
+      const p=map(point[0]+x,point[1]+y);
+      return Math.hypot(p[0]-center[0],p[1]-center[1]);
+    };
+    const axial=localScale(u,v), across=localScale(-v,u);
+    if(!(axial>0&&across>0&&Number.isFinite(axial+across+margin)))return [];
+    // Sample an uncertainty ellipse in image space, then score each projected position.
+    // The shares describe the geometry model, not an empirically calibrated hit probability.
+    const axialSpread=Math.min(32,Math.max(shaftOnly?10:partial?3:1,margin/axial)*(shaftOnly ? .85 : .65));
+    const crossSpread=Math.min(20,Math.max(shaftOnly?3:1,margin/across)*.65);
+    const fields=new Map();
+    let total=0;
+    for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++){
+      const spread=(i*i+j*j)/9;
+      if(spread>4)continue;
+      const weight=Math.exp(-spread/2);
+      const a=i/3*axialSpread,b=j/3*crossSpread;
+      const p=map(point[0]+u*a-v*b,point[1]+v*a+u*b);
+      if(!p.every(Number.isFinite))continue;
+      const [points,sector]=score(...p);
+      const label=points===0?'0':points===25?'25':sector;
+      const field=fields.get(label)||{label,weight:0,point:p,best:-1};
+      field.weight+=weight;
+      if(weight>field.best){field.point=p;field.best=weight;}
+      fields.set(label,field);
+      total+=weight;
+    }
+    return [...fields.values()].sort((a,b)=>b.weight-a.weight).map(({label,weight,point})=>
+      ({label,share:weight/total,point}));
+  }
   function checkHitColor(image,width,height,tip,point,margin,colors){
     if(!colors)return point;
     const limit=Math.min(3,margin);
@@ -173,7 +206,7 @@
       const narrowExtension=!full && novel && tracks.some(track=>nearTrackedTip(combined,track));
       if(!full && !narrowExtension)continue;
       if(novel && !freshFront(combined,novel,width))continue;
-      const observation=narrowExtension?{...combined,partial:true}:combined;
+      const observation=narrowExtension?{...combined,partial:true}:hiddenTip(combined,tracks)||combined;
       if(options.accept && !options.accept(observation))continue;
       const quality=combined.length+Math.sqrt(combined.pixels.length)-combined.frontWidth*2;
       if(quality>bestQuality){best=observation;bestQuality=quality;}
@@ -183,15 +216,34 @@
     // At an overlap, the new shaft can share a component with pixels that
     // moved on the old dart. Look again using only newly covered pixels.
     for(let i=0;i<novel.length;i++)novel[i]=novel[i]?threshold:0;
+    let hidden=null;
     for(const pixels of regions(novel,width,height,threshold,7)){
       const part=componentTip(pixels,width,direction,{minLength:6,ratio:4,alignment:options.alignment});
-      if(!part||!tracks.some(track=>nearTrackedTip(part,track)))continue;
-      const observation={...part,partial:true};
-      if(options.accept&&!options.accept(observation))continue;
-      const quality=part.length+Math.sqrt(pixels.length)-part.frontWidth*2;
-      if(quality>bestQuality){best=observation;bestQuality=quality;}
+      if(!part)continue;
+      if(tracks.some(track=>nearTrackedTip(part,track))){
+        const observation={...part,partial:true};
+        if(options.accept&&!options.accept(observation))continue;
+        const quality=part.length+Math.sqrt(pixels.length)-part.frontWidth*2;
+        if(quality>bestQuality){best=observation;bestQuality=quality;}
+      }else if(!hidden||part.length>hidden.length){
+        const observation=hiddenTip(part,tracks);
+        if(observation&&(!options.accept||options.accept(observation)))hidden=observation;
+      }
     }
-    return best;
+    return best||hidden;
+  }
+  function hiddenTip(part,tracks){
+    if(part.pixels.length<14||part.length<11||part.frontWidth>Math.max(4,part.length*.35))return null;
+    for(const track of tracks){
+      if(track.displaced||track.shaftOnly)continue;
+      const [along,across]=positionAlong(part.point,track);
+      const alignment=part.axis[0]*track.axis[0]+part.axis[1]*track.axis[1];
+      if(alignment<.8||along> -5||along< -Math.min(32,track.length*.65)||
+        Math.abs(across)<3||Math.abs(across)>Math.max(10,track.frontWidth*1.6))continue;
+      const point=part.point.map((value,i)=>value-along*part.axis[i]);
+      return {...part,point,visibleEnd:part.point,partial:true,shaftOnly:true};
+    }
+    return null;
   }
   function nearTrackedTip(shape,track){
     const [along,across]=positionAlong(shape.point,track);
@@ -286,7 +338,7 @@
   function next(game) {
     return game.won || !game.turn.length ? game : {...game,player:1-game.player,turn:[],bust:false};
   }
-  const api={calibrate,fitBoard,wireDistance,score,readBoardColors,checkHitColor,tip,findDart,positionAlong,initial,put,next};
+  const api={calibrate,fitBoard,wireDistance,score,fieldLikelihoods,readBoardColors,checkHitColor,tip,findDart,positionAlong,initial,put,next};
   if(typeof module!=='undefined') module.exports=api;
   else root.Darts=api;
 })(globalThis);
