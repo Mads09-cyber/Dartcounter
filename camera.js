@@ -149,7 +149,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.5';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 16.7';
   },
   heartbeat(ready,recovered){
     phoneImages++;
@@ -1078,6 +1078,11 @@ async function observe(image,w,h,epoch) {
   const hit=score(...boardPoint);
   const nearDart=tracked.some(old=>Math.hypot(old.boardPoint[0]-boardPoint[0],old.boardPoint[1]-boardPoint[1])<Math.max(4,margin*1.6));
   const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
+  // Match suggestions are limited to visible tips near a wire. The score uses the calibrated hit.
+  const modelPoint=(hub.testing||nearWire&&!shape.partial)&&window.DartTipModel?.suggest(
+    reference,image,w,h,stable,shape.axis,transform);
+  const modelHit=modelPoint&&score(...modelPoint);
+  const modelLabel=modelHit?(modelHit[0]===0?'0':modelHit[0]===25?'25':modelHit[1]):undefined;
   // Flag soft, dark-only changes for review after the visit.
   let darker=0, peak=0;
   for(const pixel of shape.pixels){
@@ -1091,7 +1096,7 @@ async function observe(image,w,h,epoch) {
     usedColor?'Nahe am Draht · Farbhinweis genutzt':nearWire?'Nahe am Draht':
     nearDart?'Darts sehr dicht':shape.length<11?'Wenig Bildinformation':hit[0]===0?'Fehlwurf prüfen':'';
   hub.hit(id,{turn:shotTurn,start:onset,label,point:boardPoint,position:boardPoint,error:margin,
-    partial:Boolean(shape.partial),review});
+    partial:Boolean(shape.partial),review,modelLabel});
   tracked.push(sampleDart(shape,image,boardPoint,reference));
   motionWindow=0;
   reference=image;lastPoint=usedColor?inverse(...boardPoint):stable;candidate=null;

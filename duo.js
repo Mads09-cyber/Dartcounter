@@ -7,13 +7,17 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
   const now=()=>performance.now();
   const fusion=DartFusion({turn,commit(label,source,position,detail){
     if(testing){
-      const detailText=detail.readings.map(r=>r.camera+' · '+r.label).join(' / ');
+      const detailText=detail.readings.map(r=>r.camera+' · '+r.label+
+        (r.modelLabel?' · KI '+r.modelLabel:'')).join(' / ');
       window.dispatchEvent(new CustomEvent('camera-trial',{detail:detailText+(detail.reason?' · '+detail.reason:'')}));
       return true;
     }
     if(board.locked()||board.missingDarts)return false;
     const readings=detail.readings.map(({camera,label,position,error})=>({camera,label,position,error}));
-    const meta={origin:'camera',readings,reason:detail.reason,decision:'automatic'};
+    const modelLabel=detail.readings.find(r=>r.label===label&&r.modelLabel)?.modelLabel;
+    const suggestion=modelLabel&&modelLabel!==label?'KI-Vorschlag '+modelLabel:'';
+    const reason=[detail.reason,suggestion].filter(Boolean).join(' · ');
+    const meta={origin:'camera',readings,reason,decision:'automatic',modelLabel:suggestion?modelLabel:undefined};
     return board.add(label,source,position,meta);
   }});
   function update(){

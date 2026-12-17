@@ -90,7 +90,7 @@ function selectHit(hit){
   if(document.body.dataset.view!=='match')window.dispatchEvent(new CustomEvent('app-route',{detail:'match'}));
   const field=byId('hit');
   field.value=hit.label==='Bull'?'Bull':hit.label;
-  entryStatus('');
+  entryStatus(awaitingReview(hit)?autoAction(hit).detection.reason:'');
   renderEntry();
   window.openEntry?.();field.focus();
   field.select();
@@ -100,6 +100,10 @@ function renderEntry(){
   byId('hit-label').textContent=target?'Dart korrigieren · '+target.label:'Dart eingeben';
   byId('submit-hit').textContent=target?'Ersetzen':'Buchen';
   byId('cancel-edit').hidden=!target;
+  const suggestion=target&&awaitingReview(target)&&target.detection.modelLabel;
+  const button=byId('accept-model-tip');
+  button.hidden=!suggestion;
+  button.textContent=suggestion?'KI-Vorschlag '+suggestion+' übernehmen':'KI-Vorschlag übernehmen';
 }
 function autoAction(hit){return actions.find(action=>action.id===hit.id&&action.detection?.origin==='camera');}
 function awaitingReview(hit){const d=autoAction(hit)?.detection;return Boolean(d?.reason&&d.decision==='automatic');}
@@ -262,6 +266,12 @@ byId('manual').onsubmit=event=>{
   byId('input-sheet')?.close();renderEntry();
 };
 byId('cancel-edit').onclick=()=>{selected=null;byId('hit').value='';renderEntry();entryStatus('');};
+byId('accept-model-tip').onclick=()=>{
+  const target=actions.find(action=>action.id===selected);
+  if(!target||!awaitingReview(target)||!target.detection.modelLabel)return;
+  byId('hit').value=target.detection.modelLabel;
+  byId('manual').requestSubmit();
+};
 byId('miss').onclick=()=>add('0');
 byId('missing-hit').onclick=()=>{
   if(!missingDarts||locked())return;
