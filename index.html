@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0D1210">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=16.10">
+<link rel="stylesheet" href="style.css?v=17.0">
 <style>
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
@@ -97,6 +97,7 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
     </div>
   </div>
 </section>
+<div id="cricket-marks" hidden></div>
 <div id="training-board-wrap" hidden><details open class="panel"><summary>Zielscheibe</summary><canvas id="training-board" width="360" height="360" role="img"></canvas></details></div>
 <section class="entry" aria-label="Treffer korrigieren oder eingeben">
   <form id="manual">
@@ -173,14 +174,28 @@ Spieler 2</textarea></label>
     <label>Sätze zum Matchgewinn<input type="number" id="sets" min="1" max="15" value="1" required></label>
     <label>Einstieg<select id="in-rule"><option value="straight">Straight In</option><option value="double">Double In</option></select></label>
     <label>Checkout<select id="out-rule"><option value="double">Double Out</option><option value="straight">Straight Out</option></select></label>
+    <label>Zusätzlicher Gegner<select id="bot"><option value="0">Kein Bot</option><option value="1">Bot · Einstieg</option><option value="2">Bot · Liga</option><option value="3">Bot · Profi</option></select></label>
     <button id="restart">Neues Match starten</button>
     <p id="settings-status" role="status"></p>
   </form>
 </section>
-  <div class="actions"><a href="admin.html" target="_blank" rel="noopener" class="button">Adminbereich ↗</a><button type="button" id="usage-choice" hidden></button></div><section class="panel motion-panel"><h2>Anzeige</h2><label class="toggle"><input id="motion" type="checkbox" checked> Treffer- und Matchanimationen</label><p class="muted">Die Einstellung für reduzierte Bewegung deines Geräts wird berücksichtigt.</p></section>
+  <div class="actions"><a href="admin.html" target="_blank" rel="noopener" class="button">Adminbereich ↗</a><button type="button" id="usage-choice" hidden></button></div><section class="panel motion-panel"><h2>Anzeige und Ansagen</h2>
+  <label>Ansagen<select id="caller"><option value="">Aus</option><option value="de-DE">Deutsch</option><option value="en-GB">English</option></select></label>
+  <label class="toggle"><input id="learn" type="checkbox"> Bestätigte Kamerakorrekturen lokal sammeln</label>
+  <div class="actions"><button id="learn-export">Beispiele exportieren</button><button id="learn-delete">Beispiele löschen</button></div>
+  <small id="learn-info" role="status"></small><label class="toggle"><input id="motion" type="checkbox" checked> Treffer- und Matchanimationen</label><p class="muted">Die Einstellung für reduzierte Bewegung deines Geräts wird berücksichtigt.</p></section>
 </section>
 <section class="view training-view" data-screen="training" aria-labelledby="training-title" hidden>
   <div class="screen-heading"><h1 id="training-title">Training</h1></div>
+  <form class="panel" id="drill-form">
+    <div class="stat-filters">
+      <label>Spiel<select id="drill"><option value="clock">Around the Clock</option><option value="cricket">Cricket</option><option value="finish">Checkout-Training</option></select></label>
+      <label id="drill-points" hidden>Startwert<input id="drill-start" type="number" min="2" max="170" required disabled value="40"></label>
+      <label>Spieler · pro Zeile ein Name<textarea id="drill-names" required rows="2">Crazyfrog</textarea></label>
+    </div>
+    <p id="drill-rules" class="muted">Triff 1 bis 20 der Reihe nach, danach 25 oder Bull. Jeder Ring zählt einmal.</p>
+    <button class="primary">Training starten</button><small id="drill-status" role="status"></small>
+  </form>
   <div class="training-modes">
     <button type="button" class="mode-tile" id="choose-football"><span class="mode-title">Fußball-Darts</span><span class="mode-caption">Bull für den Ball · Doppel für das Tor · 2–4 Spieler</span></button>
     <button type="button" class="mode-tile" id="choose-segment"><span class="mode-title">Segmenttraining</span><span class="mode-caption">Ein Zielfeld gezielt üben</span></button>
@@ -302,25 +317,30 @@ Gast</textarea></label>
   <p class="muted" id="capture-size">Vor dem Kalibrieren auswählen. Bei stockendem Bild HD testen.</p>
   <div class="actions"><button id="sender-start">Kamera starten</button><button id="sender-forget">Kopplung auf diesem Handy vergessen</button></div>
   <p id="sender-state" role="status"></p>
-  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 16.10</p>
+  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 17.0</p>
   <video id="sender-preview" playsinline muted></video>
 </section>
-<script type="application/x-frog" data-app="vision.js?v=16.10"></script>
-<script type="application/x-frog" data-app="dart-tip-model.js?v=16.7"></script>
-<script type="application/x-frog" data-app="dart-fall-model.js?v=16.10"></script>
-<script type="application/x-frog" data-app="football.js?v=13.1"></script>
-<script type="application/x-frog" data-app="game.js?v=13.1"></script>
-<script type="application/x-frog" data-app="training-board.js?v=13.1"></script>
-<script type="application/x-frog" data-app="score.js?v=16.10"></script>
-<script type="application/x-frog" data-app="fusion.js?v=16.10"></script>
-<script type="application/x-frog" data-app="duo.js?v=16.10"></script>
-<script type="application/x-frog" data-app="phone.js?v=16.10"></script>
-<script type="application/x-frog" data-app="camera.js?v=16.10"></script>
-<script type="application/x-frog" data-app="pairing.js?v=16.0"></script>
-<script type="application/x-frog" data-app="stats-data.js?v=13.1"></script>
-<script type="application/x-frog" data-app="stats-ui.js?v=13.1"></script>
-<script type="application/x-frog" data-app="ui.js?v=16.3"></script>
-<script type="application/x-frog" data-app="design.js?v=16.10"></script><dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
+<script type="application/x-frog" data-app="vision.js?v=17.0"></script>
+<script type="application/x-frog" data-app="dart-tip-model.js?v=17.0"></script>
+<script type="application/x-frog" data-app="clear-model.js?v=17.0"></script>
+<script type="application/x-frog" data-app="dart-fall-model.js?v=17.0"></script>
+<script type="application/x-frog" data-app="football.js?v=17.0"></script>
+<script type="application/x-frog" data-app="game.js?v=17.0"></script>
+<script type="application/x-frog" data-app="training-board.js?v=17.0"></script>
+<script type="application/x-frog" data-app="registration.js?v=17.0"></script>
+<script type="application/x-frog" data-app="event-model.js?v=17.0"></script>
+<script type="application/x-frog" data-app="score.js?v=17.0"></script>
+<script type="application/x-frog" data-app="fusion.js?v=17.0"></script>
+<script type="application/x-frog" data-app="duo.js?v=17.0"></script>
+<script type="application/x-frog" data-app="phone.js?v=17.0"></script>
+<script type="application/x-frog" data-app="camera.js?v=17.0"></script>
+<script type="application/x-frog" data-app="pairing.js?v=17.0"></script>
+<script type="application/x-frog" data-app="stats-data.js?v=17.0"></script>
+<script type="application/x-frog" data-app="stats-ui.js?v=17.0"></script>
+<script type="application/x-frog" data-app="ui.js?v=17.0"></script>
+<script type="application/x-frog" data-app="design.js?v=17.0"></script>
+<script type="application/x-frog" data-app="match-tools.js?v=17.0"></script>
+<dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
 <p>Für die Nutzungsstatistik senden wir Aufrufe, Spielstarts, Matchsiege und die Anzahl gebuchter Darts nach Eingabeart an Supabase. Eine zufällige Kennung pro Aufruf meldet aktive Sitzungen. Dabei fallen technische Verbindungsdaten wie die IP-Adresse an.</p>
 <p>Keine Spielernamen, Kamerabilder oder Trefferpositionen. Die Auswahl bleibt auf diesem Gerät gespeichert. Du kannst sie in den Einstellungen ändern. Spielen geht auch ohne Statistik.</p>
 <div class="actions"><button id="usage-off">Ablehnen</button><button id="usage-on">Zustimmen</button></div></dialog>

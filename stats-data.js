@@ -47,7 +47,7 @@
         const event=actions.get(hit.id), candidate=event?.position;
         const position=Array.isArray(candidate)&&candidate.length===2&&candidate.every(Number.isFinite)?candidate:null;
         const target=game.parseHit(event?.target||'')?.label;
-        return {...hit,detection:event?.detection,position,target:target&&target!=='0'?target:null,field:hitField(hit.label,position),dart:dart+1,
+        return {...hit,position,target:target&&target!=='0'?target:null,field:hitField(hit.label,position),dart:dart+1,
           date:parseDate(event?.at),visit:index+1,leg:visit.leg,sessionId:record.id,player:record.config.names[visit.player]};
       });
       return {...visit,hits,index:index+1,date:hits.at(-1)?.date||date,completed:index<match.rows.length||visit.hits.length===3||visit.bust||Boolean(visit.checkout),

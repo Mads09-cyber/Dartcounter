@@ -28,7 +28,7 @@ if(!readOnly){
   const percent=value=>value===null?'–':fixed(value*100)+' %';
   const dateText=value=>value?date.format(value):'Datum unbekannt';
   function sessionTitle(item){
-    return (item.mode==='football'?'Fußball-Darts':item.mode==='segment'?'Segmenttraining':item.start||'X01')+' · '+item.names.join(' / ')+' · '+dateText(item.date)+(item.active?' · laufend':'');
+    return (DartGame.practiceNames[item.mode]||(item.mode==='football'?'Fußball-Darts':item.mode==='segment'?'Segmenttraining':item.start||'X01'))+' · '+item.names.join(' / ')+' · '+dateText(item.date)+(item.active?' · laufend':'');
   }
   function metric(label,value){
     const el=make('div',undefined,'metric');
@@ -80,6 +80,20 @@ if(!readOnly){
     const total=partitions.visits.reduce((sum,visit)=>sum+visit.hits.length,0);
     content.append(metrics(['Darts',total+score.archivedDarts],['3-Dart-Average · X01',fixed(score.average)],['First 9 · X01',fixed(score.firstNine)],
       ['Checkouts · X01',percent(score.checkout)],['Bestes Leg · Darts',score.bestLeg??'–'],['Höchster Checkout',score.bestOut||'–']));
+    const aimed=partitions.visits.flatMap(v=>v.hits).filter(h=>h.target);
+    const doubles=aimed.filter(h=>data.doubles.includes(h.target));
+    const groups=data.targets.map(target=>({target,...data.accuracy(aimed,target)}))
+      .filter(group=>group.attempts>=6).sort((a,b)=>a.rate-b.rate||b.attempts-a.attempts);
+    const coach=panel('Dein Training');
+    const weak=groups[0];
+    if(doubles.length)coach.append(muted('Doppelquote mit dokumentiertem Ziel · '+percent(doubles.filter(h=>h.label===h.target).length/doubles.length)+' aus '+doubles.length+' Darts'));
+    if(weak&&controls.player.value){
+      coach.append(make('p',data.fieldName(weak.target)+' · '+weak.success+' von '+weak.attempts+' getroffen. Spiele fünf Aufnahmen auf dieses Ziel.'));
+      coach.append(button('15 Darts üben',()=>Scoreboard.repeatPractice({...defaultConfig,mode:'segment',
+        names:[controls.player.value||config.names[0]],target:weak.target,limit:15}),'primary'));
+    }else if(!controls.player.value)coach.append(muted('Wähle einen Spieler für persönliche Trainingsvorschläge.'));
+    else coach.append(muted('Für eine Empfehlung mindestens sechs Würfe auf dasselbe Ziel im Segmenttraining erfassen.'));
+    content.append(coach);
     const ranges=panel('Hohe Aufnahmen · X01');
     ranges.append(muted('Die Schwellen überschneiden sich. Eine 180 zählt auch zu 170+, 140+, 100+ und 60+.'),
       metrics(...Object.entries(score.breaks).map(([threshold,count])=>[threshold==='180'?'180 genau':threshold+' und mehr',count])));
@@ -363,6 +377,11 @@ if(!readOnly){
     }
     const rows=visits||[];
     if(!rows.length){card.append(muted('Es sind keine Aufnahmen für diese Auswahl gespeichert.'));return card;}
+    if(DartGame.practiceNames[item.mode]){
+      card.append(table(['Aufnahme','Spieler','Darts','Wertung'],rows.map(row=>[row.index,row.playerName,row.hits.map(hit=>hit.label).join(', '),row.points])));
+      card.append(button('Erneut spielen',()=>Scoreboard.repeatPractice(item.config),'secondary'));
+      return card;
+    }
     if(item.mode==='football'){
       const names=[...new Set(rows.map(row=>row.playerName))];
       card.append(table(['Spieler','Tore','Balleroberungen'],names.map(name=>{
@@ -461,7 +480,7 @@ if(!readOnly){
   window.CrazyStats={live:hits=>drawBoard(hits,'','live').area.querySelector('canvas'),focusSession(id){pendingSession=id;},render(records){
     allSessions=data.sessions(records,window.Scoreboard.game,window.Scoreboard.actions);
     replaceOptions(controls.player,[['','Alle Spieler'],...[...new Set([...window.Scoreboard.game.config.names,...allSessions.flatMap(item=>item.names)])].map(name=>[name,name])]);
-    replaceOptions(controls.mode,[['','Alle Modi'],['x01-301','301'],['x01-501','501'],['x01-701','701'],['segment','Segmenttraining'],['football','Fußball-Darts']]);
+    replaceOptions(controls.mode,[['','Alle Modi'],['x01-301','301'],['x01-501','501'],['x01-701','701'],['segment','Segmenttraining'],['football','Fußball-Darts'],...Object.entries(DartGame.practiceNames)]);
     replaceOptions(controls.session,[['','Alle Partien'],...allSessions.map(item=>[item.id,sessionTitle(item)])]);
     if(pendingSession&&allSessions.some(item=>item.id===pendingSession)){
       for(const control of Object.values(controls))control.value='';

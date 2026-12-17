@@ -1,6 +1,7 @@
 'use strict';
 // Heavy connected-component search stays off the browser UI thread.
-importScripts('vision.js?v=16.10');
+importScripts('vision.js?v=17.0');
+let retryMask,retryNovel;
 self.onmessage=({data})=>{
   const {request,change,width,height,threshold,direction,options}=data;
   try{
@@ -12,7 +13,16 @@ self.onmessage=({data})=>{
         change[i-width-1]<threshold&&change[i-width+1]<threshold&&
         change[i+width-1]<threshold&&change[i+width+1]<threshold)change[i]=0;
     }
-    const shape=Darts.findDart(change,width,height,threshold,direction,{...options,
+    const retry=threshold<24&&change.length===width*height;
+    if(retry){
+      if(retryMask?.length!==change.length){
+        retryMask=new Uint8Array(change.length);
+        retryNovel=new Uint8Array(change.length);
+      }
+      retryMask.set(change);
+      retryNovel.set(options.novel);
+    }
+    const settings={...options,
       accept:shape=>!options.tracks.some(dart=>{
         if(!dart.displaced)return false;
         const [along,across]=Darts.positionAlong(shape.point,dart);
@@ -20,7 +30,13 @@ self.onmessage=({data})=>{
         return along < -Math.max(7,dart.length*.18) && along >= -dart.length-7 &&
           Math.abs(across)<=Math.max(8,dart.frontWidth*2);
       })
-    });
+    };
+    let shape=Darts.findDart(change,width,height,threshold,direction,settings);
+    if(!shape&&retry){
+      // A low contrast halo can join a thin shaft to an unrelated component.
+      shape=Darts.findDart(retryMask,width,height,24,direction,{...settings,novel:retryNovel});
+      if(shape)shape.recovered=true;
+    }
     const transfers=[change.buffer,options.novel.buffer];
     if(ArrayBuffer.isView(shape?.pixels))transfers.push(shape.pixels.buffer);
     self.postMessage({request,shape,change,novel:options.novel},transfers);

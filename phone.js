@@ -27,14 +27,14 @@ window.FrogPhone=(()=>{
      return send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
    }
    function closeRun(){
-     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 16.10';
+     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 17.0';
    }
    const hub={
      get running(){return !!run;},get testing(){return ctx.test;},
      get watchClear(){return !!(ctx.watchClear??ctx.locked);},get hold(){return !!ctx.hold;},
      locked:()=>!!ctx.locked,turn:()=>ctx.turn,
      hit(_,hit){
-       post('hit',{shotId:hit.shotId,point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
+       post('hit',{evidence:hit.evidence,shotId:hit.shotId,point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
          confirmation:hit.confirmation,odds:hit.odds,
          elapsed:Math.max(0,now()-hit.start)});
      },
@@ -182,7 +182,10 @@ window.FrogPhone=(()=>{
      const odds=Array.isArray(m.odds)?m.odds.slice(0,3).filter(option=>option&&validField(option.label)&&
        Number.isFinite(option.share)&&option.share>0&&option.share<=1)
        .map(({label,share})=>({label,share})):[];
-     hub.hit(id,{turn:m.turn,shotId:validShotId(m.shotId)?m.shotId:undefined,
+     const ev=m.evidence;
+     const evidence=ev&&[0,1,2].includes(ev.bin)&&[ev.length,ev.width,ev.scatter].every(Number.isFinite)?
+       {bin:ev.bin,near:!!ev.near,partial:!!ev.partial,length:ev.length,width:ev.width,scatter:ev.scatter}:undefined;
+     hub.hit(id,{turn:m.turn,evidence,shotId:validShotId(m.shotId)?m.shotId:undefined,
        start:now()-Math.min(4000,Math.max(0,m.elapsed)),point:m.point,position:m.point,
        label,error:Math.max(1,Math.min(20,m.error)),partial:m.partial===true,
        confirmation:m.confirmation===true,odds,modelLabel:validField(m.modelLabel)?m.modelLabel:undefined,

@@ -160,8 +160,11 @@
     }
     return point;
   }
+  // Component results are copied before posting to the camera. Keep the queue
+  // inside the worker instead of allocating a full image for every search.
+  let todo=new Int32Array(0);
   function regions(change,width,height,threshold,minPixels) {
-    const todo=new Int32Array(change.length);
+    if(todo.length<change.length)todo=new Int32Array(change.length);
     const found=[];
     for(let i=0;i<change.length;i++) {
       if(change[i]<threshold)continue;
@@ -234,16 +237,23 @@
   }
   function hiddenTip(part,tracks){
     if(part.pixels.length<14||part.length<11||part.frontWidth>Math.max(4,part.length*.35))return null;
+    let best=null,lowest=Infinity;
     for(const track of tracks){
       if(track.displaced||track.shaftOnly)continue;
       const [along,across]=positionAlong(part.point,track);
       const alignment=part.axis[0]*track.axis[0]+part.axis[1]*track.axis[1];
       if(alignment<.8||along> -5||along< -Math.min(32,track.length*.65)||
         Math.abs(across)<3||Math.abs(across)>Math.max(10,track.frontWidth*1.6))continue;
-      const point=part.point.map((value,i)=>value-along*part.axis[i]);
-      return {...part,point,visibleEnd:part.point,partial:true,shaftOnly:true};
+      const gap=-along/alignment;
+      const lengthGap=track.length-part.length;
+      const advance=lengthGap>0&&Math.abs(lengthGap-gap)<6 ? .75*gap+.25*lengthGap:gap;
+      const cost=Math.abs(across)+20*(1-alignment)+.2*Math.abs(lengthGap-gap);
+      if(cost>=lowest)continue;
+      lowest=cost;
+      const point=part.point.map((value,i)=>value+advance*part.axis[i]);
+      best={...part,point,visibleEnd:part.point,partial:true,shaftOnly:true};
     }
-    return null;
+    return best;
   }
   function nearTrackedTip(shape,track){
     const [along,across]=positionAlong(shape.point,track);

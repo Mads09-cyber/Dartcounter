@@ -45,8 +45,11 @@ function commit(updated,message='',kind='change'){
     return false;
   }
 }
+function botTurn(){
+  return Boolean(config.bot)&&game.player===config.names.length-1&&game.winner===null;
+}
 function locked(){
-  return game.hits.length===3 || game.bust || game.legWinner!==null || game.winner!==null;
+  return !!game.visitDone||game.hits.length===3 || game.bust || game.legWinner!==null || game.winner!==null;
 }
 function setMissingDarts(value){
   if(missingDarts===value)return;
@@ -55,7 +58,7 @@ function setMissingDarts(value){
 }
 function documentedTarget(){
   if(config.mode==='segment')return config.target;
-  if(config.mode==='football')return undefined;
+  if(config.mode||botTurn())return undefined;
   const value=byId('shot-target').value;
   return value?DartGame.parseHit(value)?.label:undefined;
 }
@@ -63,6 +66,7 @@ function actionMeta(){
   return {at:new Date().toISOString(),target:documentedTarget()};
 }
 function add(label,source='manuell',position,detection={origin:'manual'}){
+  if(botTurn()&&source!=='Bot')return false;
   const hit=DartGame.parseHit(label);
   if(!hit){entryStatus('Gültig sind z. B. T20, D16, 20, 25, Bull oder 0.');return false;}
   if(locked()){entryStatus('Beende die Aufnahme oder tippe auf einen Dart, um ihn zu korrigieren.');return false;}
@@ -147,7 +151,7 @@ function refreshPending(){
   byId('knockout').hidden=!knock||Boolean(pending);
   const panel=byId('pending-dart');
   panel.hidden=!pending;
-  const unresolved=Boolean(pending||knock);
+  const unresolved=Boolean(pending||knock||botTurn());
   byId('next').disabled=unresolved||!game.hits.length||(game.winner!==null&&!cameraFinish());
   byId('all-thrown').disabled=unresolved||locked();
   byId('miss').disabled=unresolved||locked();
@@ -164,7 +168,21 @@ function refreshPending(){
   }
   byId('pending-title').textContent=pending.count+' von 3 Darts erfasst · Feld unklar';
   const options=pending.odds.filter(({share})=>share>=.01);
-  byId('pending-estimate').hidden=!options.length;
+  const estimate=byId('pending-estimate');
+  estimate.hidden=!options.length&&!pending.evidence;
+  estimate.textContent='Feldvorschläge · geometrische Gewichtung';
+  const evidence=pending.evidence;
+  if(evidence&&window.DartEventModel){
+    const measured=window.DartEventModel.rates(evidence);
+    estimate.textContent='Vergleichsdaten · '+measured+(options.length?' · Feldgewichtung unten':'');
+  }
+  if(!options.length&&pending.label){
+    const button=make('button',pending.label+' übernehmen');
+    button.type='button';
+    button.onclick=()=>resolvePending(pending.label);
+    byId('pending-options').replaceChildren(button);
+    return;
+  }
   byId('pending-options').replaceChildren(...options.map(({label,share})=>{
     const btn=make('button',label+' · ca. '+Math.round(share*100)+' %');
     btn.type='button';
@@ -205,16 +223,18 @@ function render(){
   const oldPlayer=byId('players').dataset.active;
   byId('players').dataset.active=String(game.player);
   const stats=DartGame.statistics(game);
+  const practice=DartGame.practiceNames?.[config.mode];
+  const clock=config.mode==='clock',cricket=config.mode==='cricket',finish=config.mode==='finish';
   const training=config.mode==='segment',football=config.mode==='football';
   document.body.classList.toggle('training-match',training||football);
   const legFormat=config.format==='best' && config.names.length<=2?'Best of '+(config.legs*2-1)+' Legs':'First to '+config.legs+' Legs';
   const title=[config.start,config.doubleIn?'Double In':null,config.doubleOut?'Double Out':'Straight Out',
     config.sets===1?legFormat:legFormat+' pro Satz · First to '+config.sets+' Sätze'].filter(Boolean).join(' · ');
-  byId('match').textContent=football?'Fußball-Darts · First to '+config.goals:training?'Segmenttraining':title+'  |  Leg '+(game.leg+1)+(config.sets>1?' · Satz '+(game.set+1):'');
+  byId('match').textContent=practice?practice+(finish?' · '+config.start+' Rest · Double Out':''):football?'Fußball-Darts · First to '+config.goals:training?'Segmenttraining':title+'  |  Leg '+(game.leg+1)+(config.sets>1?' · Satz '+(game.set+1):'');
   byId('players').replaceChildren(...config.names.map((name,i)=>{
     const active=i===game.player && game.winner===null;
     const card=make('article',undefined,active?'player active':'player');
-    const mainValue=training?config.target:game.rest[i];
+    const mainValue=clock?(game.rest[i]===22?'✓':game.rest[i]===21?'Bull':game.rest[i]):training?config.target:game.rest[i];
     card.dataset.rest=String(game.rest[i]);
     if(readOnly){
       card.append(make('h2',name),make('strong',mainValue),make('span',football?'Tore':training?game.rest[i]+' / '+stats[i].darts:'Average '+number(stats[i].average),'meta'));
@@ -233,8 +253,11 @@ function render(){
     heading.append(avatar,identity);
     const rest=make('strong',mainValue,oldRest[i]!==undefined&&oldRest[i]!==String(game.rest[i])?'score-pop':'');
     const statsRow=make('div',undefined,'player-metrics');
-    const metrics=football?[['Tore zum Sieg',config.goals]]:training?[['Treffer / Versuche',game.rest[i]+' / '+stats[i].darts],['Trefferquote',stats[i].darts?number(100*game.rest[i]/stats[i].darts)+' %':'–']]:[['Ø 3 Darts',stats[i].darts?number(stats[i].average):'–'],['Letzte',game.rows.filter(r=>r.player===i).at(-1)?.points??'–'],['Darts',stats[i].darts]];
-    if(!training&&!football)heading.append(make('small',game.legs[i]+' Legs · '+game.sets[i]+' Sets'));
+    const metrics=clock?[['Erledigt',(game.rest[i]-1)+' / 21'],['Darts',stats[i].darts]]:
+      cricket?[['Geschlossen',game.marks[i].filter(n=>n===3).length+' / 7'],['Darts',stats[i].darts]]:
+      finish?[['Finishes',game.finishes+' / 3'],['Versuch',game.turn+1]]:
+      football?[['Tore zum Sieg',config.goals],['Balleroberungen',game.recoveries[i]]]:training?[['Treffer / Versuche',game.rest[i]+' / '+stats[i].darts],['Trefferquote',stats[i].darts?number(100*game.rest[i]/stats[i].darts)+' %':'–']]:[['Ø 3 Darts',stats[i].darts?number(stats[i].average):'–'],['Letzte',game.rows.filter(r=>r.player===i).at(-1)?.points??'–'],['Darts',stats[i].darts]];
+    if(!practice&&!training&&!football)heading.append(make('small',game.legs[i]+' Legs · '+game.sets[i]+' Sets'));
     for(const [name,value] of metrics){
       const metric=make('div');
       metric.append(make('span',name),make('b',value));
@@ -245,7 +268,7 @@ function render(){
     return card;
   }));
   if(readOnly)return;
-  byId('arena-title').textContent=football?'Fußball-Darts':training?'Segmenttraining':'Live-Match';
+  byId('arena-title').textContent=practice|| (football?'Fußball-Darts':training?'Segmenttraining':'Live-Match');
   const previousVisit=game.rows.at(-1);
   const shown=game.live||previousVisit;
   byId('visit-label').textContent=(game.live?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+(shown?config.names[shown.player]:'');
@@ -257,21 +280,38 @@ function render(){
   byId('previous-review').hidden=!previousNeedsReview;
   byId('previous-darts').replaceChildren(...(previousNeedsReview?previousVisit.hits.map(hit=>chip(hit)):[]));
   byId('visit-total').textContent=shown?.points||0;
-  byId('visit-unit').textContent=football?'Tore':training?'Zieltreffer':'Punkte';
+  byId('visit-unit').textContent=clock?'Ziele':football?'Tore':training?'Zieltreffer':'Punkte';
   let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';
   if(game.winner!==null) message=training?'Training abgeschlossen.':config.names[game.winner]+' gewinnt das Match.';
+  else if(botTurn())message=config.names[game.player]+' wirft';
+  else if(game.visitDone)message=(game.bust?'Überworfen':'Finish')+' · Darts entfernen';
   else if(game.legWinner!==null) message=config.names[game.legWinner]+(game.setWinner!==null?' gewinnt den Satz.':' gewinnt das Leg.')+' Darts herausziehen oder weiter.';
   else if(game.bust) message='Bust · Aufnahme zählt 0. Darts herausziehen oder weiter.';
   else if(game.hits.length===3)message='Darts entfernen';
+  else if(clock)message+=' · Ziel '+(game.rest[game.player]===21?'Bull oder 25':game.rest[game.player]);
+  else if(cricket)message+=' · Drei Markierungen schließen ein Feld';
   else if(!training && !football && game.entered[game.player]){
     let route=[];
     for(let darts=1;darts<=3-game.hits.length&&!route.length;darts++)route=DartGame.checkout(game.rest[game.player],darts,config.doubleOut);
     if(route.length) message+=' · Checkout '+route.join(' → ');
   }
   byId('game-status').textContent=message;
-  byId('stats-panel').hidden=training||football;
+  const marks=byId('cricket-marks');
+  marks.hidden=!cricket;
+  if(cricket){
+    const table=make('table'),head=make('tr');
+    head.append(make('th','Ziel'),...config.names.map(n=>make('th',n)));
+    table.append(head);
+    DartGame.targets.forEach((value,i)=>{
+      const row=make('tr');
+      row.append(make('th',value),...game.marks.map(m=>make('td',['–','／','×','⊗'][m[i]])));
+      table.append(row);
+    });
+    marks.replaceChildren(table);
+  }
+  byId('stats-panel').hidden=Boolean(practice||training||football);
   byId('training-rematch').textContent=football?'Revanche':'Erneut trainieren';
-  byId('training-rematch').hidden=(!training&&!football)||game.winner===null;
+  byId('training-rematch').hidden=(!practice&&!training&&!football)||game.winner===null;
   const ball=byId('ball-status');
   ball.hidden=!football;
   ball.textContent=game.ball?'Ballbesitz · '+config.names[game.ball.player]+(game.ball.color==='red'?' · Rot':' · Grün'):'Ball frei';
@@ -316,7 +356,7 @@ function render(){
   byId('undo').disabled=!undoStack.length&&!actions.length;
   byId('next').disabled=!game.hits.length||(game.winner!==null&&!cameraFinish());
   byId('all-thrown').disabled=locked();
-  byId('shot-target-label').hidden=training||football;
+  byId('shot-target-label').hidden=Boolean(practice||training||football);
   byId('finish-training').hidden=!training||game.winner!==null||!actions.length;
   byId('view-result-stats').hidden=game.winner===null;
 
@@ -351,6 +391,7 @@ byId('manual').onsubmit=event=>{
       return {...action,label:hit.label,source:'korrigiert',position:undefined,detection:{...action.detection,origin:action.detection?.origin||'legacy',decision:'corrected',previous:action.label}};
     });
     if(!commit(corrected,'Treffer korrigiert. Punkte und Statistiken wurden neu berechnet.'))return;
+    window.DartLearning?.record(corrected.find(a=>a.id===selected));
     selected=null;
   }else if(window.DuoDarts?.pending){
     if(!window.DuoDarts.resolve(hit.label))return;
@@ -475,9 +516,36 @@ byId('format').onchange=()=>{
   if(count>0)byId('legs').value=byId('format').value==='best'?2*count-1:Math.ceil(count/2);
   renderFormat();
 };
+byId('drill-form').onsubmit=event=>{
+  event.preventDefault();
+  const mode=byId('drill').value;
+  const names=byId('drill-names').value.split('\n').map(n=>n.trim().slice(0,30)).filter(Boolean);
+  const start=Number(byId('drill-start').value);
+  const notice=byId('drill-status');
+  const validCount=mode==='finish'?names.length===1:mode==='cricket'?names.length>=2:names.length>=1;
+  if(!validCount||names.length>4||new Set(names).size!==names.length){
+    notice.textContent=mode==='finish'?'Einen Namen angeben.':'Bitte unterschiedliche Namen angeben. Cricket braucht 2–4 Spieler.';
+    return;
+  }
+  if(mode==='finish'&&!DartGame.checkout(start,3,true).length){
+    notice.textContent='Dieses Finish ist mit drei Darts unerreichbar.';
+    return;
+  }
+  notice.textContent='';
+  repeatPractice({...defaultConfig,mode,start,names,legs:1});
+};
+byId('drill').onchange=()=>{
+  const finish=byId('drill').value==='finish';
+  byId('drill-start').disabled=!finish;
+  byId('drill-points').hidden=!finish;
+  byId('drill-rules').textContent=finish?'Drei erfolgreiche Finishes. Pro Versuch hast du drei Darts.':
+    byId('drill').value==='clock'?'Triff 1 bis 20 der Reihe nach, danach 25 oder Bull. Jeder Ring zählt einmal.':
+    'Schließe 15 bis 20 und Bull mit je drei Markierungen. Weitere Treffer punkten, solange das Feld bei anderen offen ist. Wer alles schließt und die meisten Punkte hat, gewinnt. Gleichstand reicht.';
+};
 function settings(){
-  byId('start').value=config.start;
-  byId('names').value=config.names.join('\n');
+  byId('bot').value=String(config.bot||0);
+  byId('start').value=config.mode?501:config.start;
+  byId('names').value=(config.bot?config.names.slice(0,-1):config.names).join('\n');
   byId('format').value=config.format||'first';
   byId('legs').value=config.format==='best'?config.legs*2-1:config.legs;
   renderFormat();
@@ -489,6 +557,11 @@ byId('settings').onsubmit=event=>{
   event.preventDefault();
   const names=byId('names').value.split('\n').map(name=>name.trim().slice(0,30)).filter(Boolean);
   const setupStatus=byId('settings-status');
+  const bot=Number(byId('bot').value)||0;
+  if(bot){
+    if(!names.length||names.length>3){setupStatus.textContent='Für ein Match mit Bot 1–3 Namen eintragen.';return;}
+    names.push(['','Bot · Einstieg','Bot · Liga','Bot · Profi'][bot]);
+  }
   setupStatus.textContent='';
   if(names.length<1 || names.length>4){setupStatus.textContent='Gib einen bis vier Spielernamen ein, jeweils in einer Zeile.';return;}
   if(names.length>2 && byId('format').value==='best'){
@@ -498,7 +571,7 @@ byId('settings').onsubmit=event=>{
   }
   if(actions.length && !confirm('Laufendes Match zurücksetzen und neu starten?'))return;
   const format=byId('format').value, count=Number(byId('legs').value);
-  config={names,start:Number(byId('start').value),format,legs:format==='best'?(count+1)/2:count,sets:Number(byId('sets').value),
+  config={names,bot,start:Number(byId('start').value),format,legs:format==='best'?(count+1)/2:count,sets:Number(byId('sets').value),
     doubleIn:byId('in-rule').value==='double',doubleOut:byId('out-rule').value==='double'};
   actions=[];undoStack=[];selected=null;missingDarts=false;byId('hit').value='';byId('shot-target').value='';game=DartGame.play(config,actions);revision++;
   entryStatus('Neues Match gestartet.');
@@ -510,6 +583,6 @@ function publish(kind){
   window.dispatchEvent(new CustomEvent('score-render',{detail:kind}));
 }
 if(readOnly){document.body.classList.add('read-only');document.title='CRAZYFROG DARTS · Live-Score';}
-window.Scoreboard={get game(){return game;},get actions(){return actions;},get revision(){return revision;},
+window.Scoreboard={get botTurn(){return botTurn();},get game(){return game;},get actions(){return actions;},get revision(){return revision;},
   get missingDarts(){return missingDarts;},setMissingDarts,locked,add,knockouts,matchCameraShots,advance,repeatPractice,refreshPending};
 settings();render();

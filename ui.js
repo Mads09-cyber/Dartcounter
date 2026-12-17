@@ -160,7 +160,7 @@ if(readOnly){
     records.slice(0,limit).forEach(record=>{
       const row=make('div',undefined,'result-row'), info=make('span');
       info.append(make('b',record.names.join(' · ')),
-        make('small',(record.mode==='segment'?'Segmenttraining':record.mode==='football'?'Fußball-Darts':record.start)+' · '+date.format(new Date(record.savedAt))));
+        make('small',(DartGame.practiceNames[record.mode]||(record.mode==='segment'?'Segmenttraining':record.mode==='football'?'Fußball-Darts':record.start))+' · '+date.format(new Date(record.savedAt))));
       row.append(info,make('span',record.mode==='segment'?'Training abgeschlossen':record.names[record.winner]+' gewinnt'));
       element.append(row);
     });
@@ -168,7 +168,7 @@ if(readOnly){
   function renderHome(){
     const match=window.Scoreboard.game;
     const resume=byId('resume-match');
-    resume.hidden=!openedMatch&&match.winner===null&&!window.Scoreboard.actions.length&&!match.config.mode;
+    resume.hidden=!window.DuoDarts?.pending&&!openedMatch&&match.winner===null&&!window.Scoreboard.actions.length&&!match.config.mode;
     resume.textContent=match.winner===null?'Partie fortsetzen →':'Ergebnis ansehen →';
     resume.dataset.route=match.winner===null||match.config.mode==='segment'?'match':'result';
     resume.href='#'+resume.dataset.route;
@@ -179,7 +179,7 @@ if(readOnly){
     link.onclick=()=>{CrazyStats.focusSession(last.id);navigate('stats')};
     last.names.forEach((name,i)=>{
       const s=last.stats[i],row=make('span');
-      row.append(make('b',name),make('strong',last.goals?.[i]??(last.mode==='segment'?s.darts+' Darts':last.legs?.[i]??'–')),make('small',last.mode&&last.mode!=='x01'?last.mode==='segment'?'Training':'Tore':s.darts?number(s.average)+' AVG':'–'));
+      row.append(make('b',name),make('strong',last.goals?.[i]??(last.mode&&last.mode!=='x01'?s.darts+' Darts':last.legs?.[i]??'–')),make('small',last.mode&&last.mode!=='x01'?last.mode==='football'?'Tore':'Training':s.darts?number(s.average)+' AVG':'–'));
       if(last.winner===i)row.className='won';
       link.append(row)
     });
@@ -224,6 +224,7 @@ if(readOnly){
       else if(points>=140)title=points+' · 140+';
       else if(points>=100)title=points+' · 100+';
     }
+    if(match.live?.checkout>=100)title+=' · HIGH FINISH '+match.live.checkout;
     if(!title)return;
     const flash=byId('visit-flash');
     clearTimeout(animationTimer);
@@ -233,7 +234,7 @@ if(readOnly){
     animationTimer=setTimeout(()=>{flash.hidden=true;},1250);
   }
   window.addEventListener('score-render',event=>{
-    if(event.detail!=='hit'){
+    if(event.detail!=='hit'&&event.detail!=='end'){
       clearTimeout(animationTimer);byId('visit-flash').hidden=true;
     }
     celebrate(event.detail);

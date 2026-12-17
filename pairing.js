@@ -364,6 +364,14 @@ function display(){
     peers.set(camera.slot,link);
     pc.onconnectionstatechange=()=>{
       if(peers.get(camera.slot)!==link)return;
+      clearTimeout(link.reconnectTimer);
+      if(pc.connectionState==='disconnected'){
+        link.reconnectTimer=setTimeout(()=>{
+          if(peers.get(camera.slot)===link&&pc.connectionState==='disconnected'){
+            window.dispatchEvent(new CustomEvent('camera-stalled',{detail:camera.slot}));
+          }
+        },4000);
+      }
       if(pc.connectionState==='failed'){
         link.since=0;
         tell('Kamera '+camera.slot+' · Netzwerkverbindung fehlgeschlagen. Neuversuch läuft.');
