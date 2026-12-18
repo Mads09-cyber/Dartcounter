@@ -2,6 +2,7 @@
 if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  const $=byId,q=s=>document.querySelector(s),route=detail=>window.dispatchEvent(new CustomEvent('app-route',{detail}));
  const paths={
+ home:'M3 10L12 3L21 10V21H15V14H9V21H3Z',
  arrow:'M5 19L19 5M5 5h14v14',camera:'M3 7h12v12H3zM15 11l6-3v10l-6-3',play:'M6 3L21 12L6 21Z',gear:'M10 2h4l1 3 3-1 3 4-2 2v4l2 2-3 4-3-1-1 3h-4l-1-3-3 1-3-4 2-2v-4L3 8l3-4 3 1z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
  target:'M21 12a9 9 0 1 1-9-9 M16 12a4 4 0 1 1-4-4 M12 12L22 2M17 7V3M17 7h4',
  chart:'M4 20v-6m8 6V4m8 16V9',undo:'M8 5L3 10l5 5M3 10h11q7 0 7 9',
