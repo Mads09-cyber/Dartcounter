@@ -265,7 +265,7 @@ function camera(mapper=map,projector=project,fallModel){
   assert.equal(fall.knocks.length,2);
   assert.equal(fall.knocks[1].automatic,false,'a disappearance by itself only requests review');
 
-  assert.ok(html.includes('vision.js?v=17.0'));
-  assert.ok(workerCode.includes('vision.js?v=17.0'));
+  assert.ok(html.includes('vision.js?v=17.1'));
+  assert.ok(workerCode.includes('vision.js?v=17.1'));
   console.log('Passed: T20/D13 and outer wire, partial overlap, stationary/shifting dart, incomplete removal, clearance after exposure change, reference replacement, two-camera fusion');
 })().catch(error=>{console.error(error);process.exitCode=1;});

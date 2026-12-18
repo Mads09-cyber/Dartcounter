@@ -150,7 +150,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 17.0';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 17.1';
   },
   heartbeat(ready,recovered){
     phoneImages++;
@@ -244,7 +244,7 @@ function disposeWorker(){
 }
 function searchDart(change,w,h,threshold,direction,options){
   if(!visionWorker){
-    visionWorker=new Worker('vision-worker.js?v=17.0');
+    visionWorker=new Worker('vision-worker.js?v=17.1');
     visionWorker.onmessage=({data})=>{
       const pending=workerPending;
       if(!pending||data.request!==pending.request)return;
@@ -1245,7 +1245,13 @@ async function processObservation(image,w,h,epoch) {
   const evidence=event?{bin:event.bin,near:wireDistance(...measuredPoint)<4,
     partial:Boolean(shape.partial),length:Math.round(shape.length),width:Math.round(shape.frontWidth),
     scatter:Math.round(scatter*10)/10}:undefined;
-  hub.hit(id,{shotId,evidence,turn:shotTurn,start:onset,label,point:scoredPoint,position:scoredPoint,error:margin,
+  let patch;
+  if(!hub.testing&&hub.learning&&window.FrogAdaptive){
+    const across=transform(stable[0]+1,stable[1]);
+    const scale=Math.hypot(across[0]-measuredPoint[0],across[1]-measuredPoint[1]);
+    patch=window.FrogAdaptive.capture(reference,image,w,h,stable,points,scale);
+  }
+  hub.hit(id,{shotId,evidence,patch,turn:shotTurn,start:onset,label,point:scoredPoint,position:scoredPoint,error:margin,
     partial:Boolean(shape.partial),confirmation,odds:shownOdds,review,modelLabel});
   tracked.push({...sampleDart(shape,image,boardPoint,reference),shotId});
   fallHistory=[];loss=null;

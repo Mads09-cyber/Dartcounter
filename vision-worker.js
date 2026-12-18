@@ -1,6 +1,6 @@
 'use strict';
 // Heavy connected-component search stays off the browser UI thread.
-importScripts('vision.js?v=17.0');
+importScripts('vision.js?v=17.1');
 let retryMask,retryNovel;
 self.onmessage=({data})=>{
   const {request,change,width,height,threshold,direction,options}=data;

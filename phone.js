@@ -27,14 +27,14 @@ window.FrogPhone=(()=>{
      return send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
    }
    function closeRun(){
-     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 17.0';
+     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 17.1';
    }
    const hub={
-     get running(){return !!run;},get testing(){return ctx.test;},
+     get learning(){return ctx.learning===true;},get running(){return !!run;},get testing(){return ctx.test;},
      get watchClear(){return !!(ctx.watchClear??ctx.locked);},get hold(){return !!ctx.hold;},
      locked:()=>!!ctx.locked,turn:()=>ctx.turn,
      hit(_,hit){
-       post('hit',{evidence:hit.evidence,shotId:hit.shotId,point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
+       post('hit',{patch:ctx.learning?hit.patch:undefined,evidence:hit.evidence,shotId:hit.shotId,point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
          confirmation:hit.confirmation,odds:hit.odds,
          elapsed:Math.max(0,now()-hit.start)});
      },
@@ -105,7 +105,7 @@ window.FrogPhone=(()=>{
    let channel=null,run=null,active=false,lastSignal=-Infinity,lastFeed=-Infinity;
    let serial=0,ready=false,dimensions=null,pendingImage=false,error=false;
    const settings=()=>({turn:hub.turn(),locked:Scoreboard.locked(),test:hub.testing,
-     watchClear:hub.watchClear,hold:hub.hold,
+     watchClear:hub.watchClear,hold:hub.hold,learning:hub.learning,
      stamp:now(),preview:api.needPreview(),...api.options()});
    function sync(){
      if(channel?.readyState!=='open')return;
@@ -185,7 +185,8 @@ window.FrogPhone=(()=>{
      const ev=m.evidence;
      const evidence=ev&&[0,1,2].includes(ev.bin)&&[ev.length,ev.width,ev.scatter].every(Number.isFinite)?
        {bin:ev.bin,near:!!ev.near,partial:!!ev.partial,length:ev.length,width:ev.width,scatter:ev.scatter}:undefined;
-     hub.hit(id,{turn:m.turn,evidence,shotId:validShotId(m.shotId)?m.shotId:undefined,
+     const patch=hub.learning&&window.FrogAdaptive?.valid(m.patch)?{pose:m.patch.pose,image:m.patch.image}:undefined;
+     hub.hit(id,{turn:m.turn,evidence,patch,shotId:validShotId(m.shotId)?m.shotId:undefined,
        start:now()-Math.min(4000,Math.max(0,m.elapsed)),point:m.point,position:m.point,
        label,error:Math.max(1,Math.min(20,m.error)),partial:m.partial===true,
        confirmation:m.confirmation===true,odds,modelLabel:validField(m.modelLabel)?m.modelLabel:undefined,

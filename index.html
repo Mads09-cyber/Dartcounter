@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0A0C0D">
+<meta name="theme-color" content="#0D1210">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=18.0">
+<link rel="stylesheet" href="style.css?v=17.1">
 <style>
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
@@ -32,20 +32,14 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
   <a class="status-chip" id="header-status" href="#camera" data-route="camera" data-state="idle"><span aria-hidden="true"></span><b>Kamera einrichten</b></a>
 <a class="profile-link" aria-label="Profil" data-route="profile" href="#profile">CF</a>
 <a class="gear" aria-label="Einstellungen" data-route="setup" href="#setup" data-icon="gear"></a></header>
-<nav class="navigation" aria-label="Bereiche"><a href="#home" data-route="home"><span data-icon="home"></span>Übersicht</a><a href="#setup" data-route="setup"><span data-icon="play"></span>Spielen</a><a href="#training" data-route="training"><span data-icon="target"></span>Training</a><a href="#stats" data-route="stats"><span data-icon="chart"></span>Statistik</a><a href="#camera" data-route="camera"><span data-icon="camera"></span>Kamera</a></nav><main id="main">
+<main id="main">
 <section class="view home-view" data-screen="home" aria-labelledby="home-title">
   <div class="launch">
-    <article class="match-hero">
-      <h1 id="home-title">Neues Match</h1>
-      <div class="actions"><button class="primary" data-preset="501">501 spielen</button><button data-preset="301">301 spielen</button></div>
-      <a href="#setup" data-route="setup">Alle Spieloptionen <i></i></a>
-    </article>
-    <a class="shortcut" href="#training" data-route="training"><span data-icon="target"></span>Training<i></i></a>
-    <a class="shortcut" href="#stats" data-route="stats"><span data-icon="chart"></span>Statistiken<i></i></a>
-  </div>
-  <a id="resume-match" class="button" href="#match" data-route="match"></a>
-  <div class="summary-title"><h2>Luuk · X01</h2><a href="#profile" data-route="profile">Profil ansehen →</a></div>
-  <div id="form-summary" class="metrics"></div>
+<a data-route="setup" href="#setup" id="home-title"><span data-icon="play"></span>Spiel starten<i>↗</i></a>
+<a data-route="training" href="#training"><span data-icon="target"></span>Training<i>↗</i></a>
+<a data-route="stats" href="#stats"><span data-icon="chart"></span>Statistiken<i>↗</i></a>
+</div>
+<a id="resume-match" class="button" href="#match" data-route="match"></a>
 <section class="recent"><h2>Letztes Spiel</h2><div id="home-matches"></div></section>
 </section>
 <section class="view result" data-screen="result" hidden><div id="final"></div>
@@ -339,16 +333,16 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="registration.js?v=17.1"></script>
 <script type="application/x-frog" data-app="event-model.js?v=17.1"></script>
 <script type="application/x-frog" data-app="adaptive.js?v=17.1"></script>
-<script type="application/x-frog" data-app="score.js?v=18.0"></script>
+<script type="application/x-frog" data-app="score.js?v=17.1"></script>
 <script type="application/x-frog" data-app="fusion.js?v=17.1"></script>
 <script type="application/x-frog" data-app="duo.js?v=17.1"></script>
 <script type="application/x-frog" data-app="phone.js?v=17.1"></script>
 <script type="application/x-frog" data-app="camera.js?v=17.1"></script>
 <script type="application/x-frog" data-app="pairing.js?v=17.1"></script>
 <script type="application/x-frog" data-app="stats-data.js?v=17.1"></script>
-<script type="application/x-frog" data-app="stats-ui.js?v=18.0"></script>
-<script type="application/x-frog" data-app="ui.js?v=18.0"></script>
-<script type="application/x-frog" data-app="design.js?v=18.0"></script>
+<script type="application/x-frog" data-app="stats-ui.js?v=17.1"></script>
+<script type="application/x-frog" data-app="ui.js?v=17.1"></script>
+<script type="application/x-frog" data-app="design.js?v=17.1"></script>
 <script type="application/x-frog" data-app="match-tools.js?v=17.1"></script>
 <dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
 <p>Für die Nutzungsstatistik senden wir Aufrufe, Spielstarts, Matchsiege und die Anzahl gebuchter Darts nach Eingabeart an Supabase. Eine zufällige Kennung pro Aufruf meldet aktive Sitzungen. Dabei fallen technische Verbindungsdaten wie die IP-Adresse an.</p>

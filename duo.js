@@ -27,8 +27,9 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     }
     if(board.botTurn||board.locked()||board.missingDarts||board.game.hits.length+unbooked.length>=3)return false;
     const readings=detail.readings.map(({camera,shotId,label,position,error,evidence})=>({camera,shotId,label,position,error,evidence}));
-    const modelLabel=detail.readings.find(r=>r.label===label&&r.modelLabel)?.modelLabel;
-    const suggestion=modelLabel&&modelLabel!==label?'KI-Vorschlag '+modelLabel:'';
+    const personal=detail.readings.length===1?detail.picked?.personal:undefined;
+    const modelLabel=personal||detail.readings.find(r=>r.label===label&&r.modelLabel)?.modelLabel;
+    const suggestion=modelLabel&&modelLabel!==label?(personal?'Persönlicher Vorschlag ':'KI-Vorschlag ')+modelLabel:'';
     const reason=[detail.reason,suggestion].filter(Boolean).join(' · ');
     const meta={origin:'camera',readings,reason,decision:'automatic',modelLabel:suggestion?modelLabel:undefined};
     const conflict=detail.readings.length===2&&detail.readings.every(r=>!r.partial)
@@ -127,6 +128,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
   }
   window.DuoDarts={
     turn,reset,
+    get learning(){return !testing&&!!window.DartLearning?.enabled;},
     get testing(){return testing},
     get ready(){return active.length>0},
     get watchClear(){return !testing&&!finished&&board.game.hits.length+unbooked.length>0},
@@ -139,7 +141,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       return 'ready';
     },
     get pending(){return !canResolveKnockout()&&unbooked[0]?.confirmation?
-      {label:unbooked[0].label,evidence:unbooked[0].observation?.evidence,odds:unbooked[0].odds,count:board.game.hits.length+unbooked.length}:null},
+      {personal:unbooked[0].meta.readings.length===1&&window.DartLearning?.enabled?unbooked[0].observation?.personal:null,label:unbooked[0].label,evidence:unbooked[0].observation?.evidence,odds:unbooked[0].odds,count:board.game.hits.length+unbooked.length}:null},
     get knockPending(){return knockout?{count:knockout.shotIds.length}:null},
     resolveKnockout,
     resolve(value){
@@ -175,7 +177,9 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       if(board.botTurn||hit.turn!==turn()||knockout||(!testing&&board.missingDarts))return;
       clears.delete(id);
       update();
-      fusion.submit({...hit,camera:id},now());
+      const reading={...hit,camera:id};
+      if(!testing)window.DartLearning?.prepare(reading);
+      fusion.submit(reading,now());
     },
     knock(id,event){
       if(event.turn!==turn())return false;

@@ -259,10 +259,6 @@ function render(){
       finish?[['Finishes',game.finishes+' / 3'],['Versuch',game.turn+1]]:
       football?[['Tore zum Sieg',config.goals],['Balleroberungen',game.recoveries[i]]]:training?[['Treffer / Versuche',game.rest[i]+' / '+stats[i].darts],['Trefferquote',stats[i].darts?number(100*game.rest[i]/stats[i].darts)+' %':'–']]:[['Ø 3 Darts',stats[i].darts?number(stats[i].average):'–'],['Letzte',game.rows.filter(r=>r.player===i).at(-1)?.points??'–'],['Darts',stats[i].darts]];
     if(!practice&&!training&&!football)heading.append(make('small',game.legs[i]+' Legs · '+game.sets[i]+' Sets'));
-    if(!practice&&!training&&!football&&metrics.length===3){
-      metrics.splice(1,0,['First 9',stats[i].firstDarts?number(stats[i].firstNine):'–']);
-      statsRow.classList.add('x-metrics');
-    }
     for(const [name,value] of metrics){
       const metric=make('div');
       metric.append(make('span',name),make('b',value));
