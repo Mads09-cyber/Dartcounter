@@ -65,7 +65,7 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
     <div class="visit-total"><span id="visit-unit">Punkte</span><strong id="visit-total">0</strong></div>
   </div>
   <p id="ball-status" aria-live="polite" hidden></p>
-  <p id="game-status" aria-live="polite"></p>
+  <button type="button" hidden id="caller-retry">Ton prüfen · 100 anhören</button><p id="game-status" aria-live="polite"></p>
   <p id="review-status" aria-live="polite" hidden>Gelb markierte Darts bei Bedarf antippen und korrigieren.</p>
   <div id="previous-review" hidden>
     <span>Vorige Aufnahme</span>
@@ -186,7 +186,7 @@ Spieler 2</textarea></label>
     <label>Einstieg<select id="in-rule"><option value="straight">Straight In</option><option value="double">Double In</option></select></label>
     <label>Checkout<select id="out-rule"><option value="double">Double Out</option><option value="straight">Straight Out</option></select></label>
     <label>Zusätzlicher Gegner<select id="bot"><option value="0">Kein Bot</option><option value="1">Bot · Einstieg</option><option value="2">Bot · Liga</option><option value="3">Bot · Profi</option></select></label>
-    <label>Match-Caller<select id="caller"><option value="">Aus</option></select><small id="voice-info" role="status"></small></label>
+    <div><label>Match-Caller<select id="caller"><option value="">Aus</option></select></label><button id="test100" type="button" style="margin-top:8px;width:100%">▶ 100 anhören</button><small id="voice-info" role="status"></small></div>
     <button id="restart">Neues Match starten</button>
     <p id="settings-status" role="status"></p>
   </form>
@@ -354,7 +354,7 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="stats-ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="design.js?v=18.1"></script>
-<script type="application/x-frog" data-app="match-tools.js?v=20.0"></script>
+<script type="application/x-frog" data-app="match-tools.js?v=20.1"></script>
 <dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
 <p>Für die Nutzungsstatistik senden wir Aufrufe, Spielstarts, Matchsiege und die Anzahl gebuchter Darts nach Eingabeart an Supabase. Eine zufällige Kennung pro Aufruf meldet aktive Sitzungen. Dabei fallen technische Verbindungsdaten wie die IP-Adresse an.</p>
 <p>Keine Spielernamen, Kamerabilder oder Trefferpositionen. Die Auswahl bleibt auf diesem Gerät gespeichert. Du kannst sie in den Einstellungen ändern. Spielen geht auch ohne Statistik.</p>
