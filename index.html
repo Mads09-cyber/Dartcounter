@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0A0C0D">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=19.1">
+<link rel="stylesheet" href="style.css?v=20.0">
 <style>
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
@@ -43,15 +43,15 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
     <article class="match-hero">
       <h1 id="home-title">Neues Match</h1>
       <div class="actions"><button class="primary" data-preset="501">501 spielen</button><button data-preset="301">301 spielen</button></div>
-      <a href="#setup" data-route="setup">Alle Spieloptionen <i></i></a>
+      <a href="#setup" data-route="setup">Match konfigurieren <i></i></a>
     </article>
     <a class="shortcut" href="#training" data-route="training"><span data-icon="target"></span>Training<i></i></a>
     <a class="shortcut" href="#stats" data-route="stats"><span data-icon="chart"></span>Statistiken<i></i></a>
   </div>
   <a id="resume-match" class="button" href="#match" data-route="match"></a>
-  <div class="summary-title"><h2>Luuk · X01</h2><a href="#profile" data-route="profile">Profil ansehen →</a></div>
+  <details class="overview20"><summary>Luuks Statistik &amp; letztes Spiel</summary><div class="summary-title"><h2>Luuk · X01</h2><a href="#profile" data-route="profile">Profil ansehen →</a></div>
   <div id="form-summary" class="metrics"></div>
-<section class="recent"><h2>Letztes Spiel</h2><div id="home-matches"></div></section>
+<section class="recent"><h2>Letztes Spiel</h2><div id="home-matches"></div></section></details>
 </section>
 <section class="view result" data-screen="result" hidden><div id="final"></div>
 <div class="actions"><button id="rematch" class="primary">Revanche</button><button id="analysis">Detaillierte Statistik</button><a class="button" href="#home" data-route="home">Hauptmenü</a><a href="#match" data-route="match" class="button">Korrigieren</a></div></section>
@@ -186,16 +186,12 @@ Spieler 2</textarea></label>
     <label>Einstieg<select id="in-rule"><option value="straight">Straight In</option><option value="double">Double In</option></select></label>
     <label>Checkout<select id="out-rule"><option value="double">Double Out</option><option value="straight">Straight Out</option></select></label>
     <label>Zusätzlicher Gegner<select id="bot"><option value="0">Kein Bot</option><option value="1">Bot · Einstieg</option><option value="2">Bot · Liga</option><option value="3">Bot · Profi</option></select></label>
+    <label>Match-Caller<select id="caller"><option value="">Aus</option></select><small id="voice-info" role="status"></small></label>
     <button id="restart">Neues Match starten</button>
     <p id="settings-status" role="status"></p>
   </form>
 </section>
-  <div class="actions"><a href="admin.html" target="_blank" rel="noopener" class="button">Adminbereich ↗</a><button type="button" id="usage-choice" hidden></button></div><section class="panel motion-panel"><h2>Anzeige und Ansagen</h2>
-  <label>Ansagen<select id="caller"><option value="">Aus</option><option value="de-DE">Deutsch</option><option value="en-GB">English</option></select></label>
-  <label>Stimme<select id="voice-select"></select></label>
-  <small id="voice-info" role="status"></small>
-  <div class="actions"><button type="button" id="preview-voice">180 anhören</button><button type="button" id="stop-voice">Stopp</button></div>
-  <details><summary>Punkteansagen ausprobieren</summary><div id="voice-pad"></div></details>
+  <div class="actions"><a href="admin.html" target="_blank" rel="noopener" class="button">Adminbereich ↗</a><button type="button" id="usage-choice" hidden></button></div><section class="panel motion-panel"><h2>Anzeige und Erkennung</h2>
   <label class="toggle"><input id="learn" type="checkbox"> Bestätigte Kamerakorrekturen lokal sammeln</label>
   <label class="toggle"><input id="personal" type="checkbox"> Persönliche Feldvorschläge lernen</label>
   <p class="muted">Die Kamera sendet beim Wurf zwei kleine Bildausschnitte über die bestehende Verbindung. Bestätigte Beispiele bleiben auf dem Anzeigegerät und sind im Export enthalten.</p>
@@ -358,10 +354,10 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="stats-ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="design.js?v=18.1"></script>
-<script type="application/x-frog" data-app="match-tools.js?v=19.1"></script>
+<script type="application/x-frog" data-app="match-tools.js?v=20.0"></script>
 <dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
 <p>Für die Nutzungsstatistik senden wir Aufrufe, Spielstarts, Matchsiege und die Anzahl gebuchter Darts nach Eingabeart an Supabase. Eine zufällige Kennung pro Aufruf meldet aktive Sitzungen. Dabei fallen technische Verbindungsdaten wie die IP-Adresse an.</p>
 <p>Keine Spielernamen, Kamerabilder oder Trefferpositionen. Die Auswahl bleibt auf diesem Gerät gespeichert. Du kannst sie in den Einstellungen ändern. Spielen geht auch ohne Statistik.</p>
 <div class="actions"><button id="usage-off">Ablehnen</button><button id="usage-on">Zustimmen</button></div></dialog>
-<script defer src="verbindung.js"></script><script defer src="zugriff.js"></script><script type="application/x-frog" data-app="nutzung.js?v=19.1"></script><script defer src="geraet.js?v=18.1"></script></body>
+<script defer src="verbindung.js"></script><script defer src="zugriff.js"></script><script type="application/x-frog" data-app="nutzung.js?v=20.0"></script><script defer src="geraet.js?v=18.1"></script></body>
 </html>

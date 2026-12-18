@@ -386,8 +386,8 @@ body.at-start{overflow:hidden}
 #welcome-name{font:700 clamp(72px,9vw,168px)/1.08 var(--num);letter-spacing:-.025em;margin:4vh 0 5vh}
 #enter-app{width:min(78vw,330px);min-height:76px;display:flex;justify-content:center;align-items:center;gap:24px;font:700 29px Space,sans-serif;border-radius:20px}
 #enter-app span{font:400 36px system-ui}
-#voice-pad{display:grid;grid-template-columns:repeat(auto-fit,minmax(52px,1fr));gap:6px;max-height:300px;overflow:auto}
-#voice-pad button{padding:5px}
+
+
 @media(max-aspect-ratio:1/1){
 #welcome{background:linear-gradient(0deg,#080b0e 6%,#080b0ea6 46%,#080b0e44),url(arena-hero.webp?v=19.1) 64% center/cover}
 .welcome-inner{margin:0}
@@ -395,4 +395,19 @@ body.at-start{overflow:hidden}
 }
 @media(max-height:500px){
 .welcome-inner{padding:10px}.welcome-inner img{width:74px}#welcome-name{font-size:58px;margin:12px 0}#enter-app{min-height:50px;width:210px}
+}
+
+.home-view .launch{grid-template-columns:1fr 1fr;gap:16px}
+.home-view .match-hero{grid-column:1/-1;grid-row:auto;min-height:clamp(245px,39vh,415px);background-position:50% 62%;padding:clamp(24px,4vw,60px);gap:18px}
+.home-view .match-hero #home-title{font-size:clamp(46px,6.6vw,94px)}
+.home-view .shortcut{min-height:90px;font-size:clamp(17px,2vw,24px)}
+.home-view .overview20{margin-top:24px}
+.overview20 summary{padding:18px 0;color:#d0d6da}
+#resume-match:not([hidden]){display:flex;justify-content:center;color:var(--lime);padding:17px}
+#voice-info:empty{display:none}
+#caller{width:100%}
+@media(max-width:690px){
+.home-view .launch{gap:10px}
+.home-view .shortcut{font-size:16px;min-height:64px}
+.home-view .match-hero{padding:18px;min-height:240px}
 }
