@@ -167,6 +167,26 @@ if(readOnly){
   }
   function renderHome(){
     const match=window.Scoreboard.game;
+    const rounds=archive.filter(m=>!m.mode||m.mode==='x01')
+      .map(m=>m.stats[m.names.findIndex(n=>profileName.test(n))]).filter(s=>s?.darts>0);
+    const sum=k=>rounds.reduce((a,s)=>a+(Number(s[k])||0),0);
+    const summary=byId('form-summary');
+    summary.replaceChildren(metric('3-Dart-Average',rounds.length?number(3*sum('points')/sum('darts')):'–'),
+      metric('Beste Aufnahme',rounds.length?rounds.reduce((n,s)=>Math.max(n,s.high||0),0):'–'),
+      metric('Checkoutquote',sum('chances')?number(100*sum('finishes')/sum('chances'))+' %':'–'),
+      metric('Matches',rounds.length));
+    const series=rounds.slice(0,10).reverse();
+    if(series.length>1){
+      const trend=make('a',undefined,'trend');
+      trend.href='#stats';trend.dataset.route='stats';
+      trend.append(make('small','Ø der letzten '+series.length+' Matches'));
+      const bars=make('span'),peak=Math.max(1,...series.map(s=>s.points/s.darts));
+      for(const s of series){
+        const b=make('i');b.style.height=Math.max(3,100*s.points/s.darts/peak)+'%';
+        b.title=number(s.points*3/s.darts);bars.append(b);
+      }
+      trend.append(bars);summary.append(trend);
+    }
     const resume=byId('resume-match');
     resume.hidden=!window.DuoDarts?.pending&&!openedMatch&&match.winner===null&&!window.Scoreboard.actions.length&&!match.config.mode;
     resume.textContent=match.winner===null?'Partie fortsetzen →':'Ergebnis ansehen →';

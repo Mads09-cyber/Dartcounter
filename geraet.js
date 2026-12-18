@@ -19,14 +19,36 @@
    running=true;
    window.sendUsage=(sid,events,leaving)=>frogRequest('/rest/v1/rpc/frog_device_send',{secret,sid,events},null,leaving);
    const scripts=[...document.querySelectorAll('script[data-app]')];
-   let failed=false;
-   for(const [i,source] of scripts.entries()){
+   const status=$('gate-msg');
+   status.textContent='Gerät freigegeben. App wird geladen …';
+   form.hidden=true;$('retry').hidden=true;
+   // Fetch in parallel, execute in dependency order. Retry only failed downloads.
+   for(const source of scripts){
+     const link=document.createElement('link');
+     link.rel='preload';link.as='script';link.href=source.dataset.app;
+     document.head.append(link);
+   }
+   function load(i,retry=false){
+     if(ending)return;
+     if(i===scripts.length){document.documentElement.classList.remove('locked');return}
+     const url=new URL(scripts[i].dataset.app,document.baseURI);
+     const file=url.pathname.split('/').pop();
+     if(retry)url.searchParams.set('retry',Date.now());
      const script=document.createElement('script');
-     script.async=false;script.src=source.dataset.app;
-     script.onerror=()=>{failed=true;show('Laden fehlgeschlagen. Bitte neu laden.',false);$('retry').onclick=()=>location.reload()};
-     if(i===scripts.length-1)script.onload=()=>{if(!failed&&!ending)document.documentElement.classList.remove('locked')};
+     script.async=false;script.src=url.href;
+     script.onload=()=>load(i+1);
+     script.onerror=()=>{
+       script.remove();
+       if(ending)return;
+       if(!retry){setTimeout(()=>load(i,true),450);return}
+       $('gate').querySelector('h1').textContent='App konnte nicht starten';
+       show('Gerät freigegeben. Datei '+file+' konnte nicht geladen werden. Prüfe die Verbindung und ob die Datei neben index.html liegt. · v18.1',false);
+       $('retry').textContent='App neu laden';
+       $('retry').onclick=()=>location.reload();
+     };
      document.head.append(script);
    }
+   load(0);
  }
  async function check(invitation=null){
    if(busy||ending)return;
