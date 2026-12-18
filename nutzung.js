@@ -25,7 +25,10 @@
  settings.hidden=false;settings.onclick=()=>dialog.showModal();
  window.addEventListener('storage',e=>{if(e.key===key||!e.key)enable(e.newValue)});
  enable(choice);
- if(!choice)dialog.showModal();
+ if(!choice){
+   if(document.getElementById('welcome')?.hidden===false)window.addEventListener('cf-enter',()=>dialog.showModal(),{once:true});
+   else dialog.showModal();
+ }
  window.addEventListener('score-render',({detail})=>{
    if(!sid)return;
    if(detail==='start')pending.push(['football','segment'].includes(config.mode)?config.mode:'x01');

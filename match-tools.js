@@ -141,36 +141,89 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   };
   schedule();
-  caller.value=load('crazyfrog-caller','');
-  caller.disabled=!window.speechSynthesis;
-  function speak(text){
-    if(caller.disabled||!caller.value)return;
-    const voice=new SpeechSynthesisUtterance(text);
-    voice.lang=caller.value;
-    speechSynthesis.speak(voice);
+  const welcome=byId('welcome'),shell=document.querySelector('.shell'),start=byId('enter-app');
+  const synth=window.speechSynthesis,voices=byId('voice-select'),note=byId('voice-info');
+  const supported=!!synth&&!!window.SpeechSynthesisUtterance;
+  caller.value=load('crazyfrog-caller','de-DE');
+  caller.disabled=!supported;
+  const de=()=>caller.value==='de-DE';
+  function refreshVoices(){
+    const list=supported?synth.getVoices().filter(v=>v.lang.slice(0,2)===caller.value.slice(0,2)):[];
+    voices.replaceChildren(new Option('Systemstimme',''),...list.map(v=>new Option(v.name+' · '+v.lang,v.voiceURI)));
+    voices.value=load('cf-voice-'+caller.value,'');
+    if(voices.selectedIndex<0)voices.selectedIndex=0;
+    voices.disabled=!caller.value||!list.length;
+    note.textContent=!supported?'Sprachausgabe in diesem Browser nicht verfügbar.':!caller.value?'Ansagen ausgeschaltet.':'Stimmen dieses Geräts · '+list.length+' verfügbar';
+    byId('preview-voice').disabled=!supported||!caller.value;
   }
-  caller.onchange=()=>{
-    speechSynthesis.cancel();
-    save('crazyfrog-caller',caller.value);
-    speak(caller.value==='de-DE'?'Spiel bereit':'Game on');
+  refreshVoices();
+  synth?.addEventListener?.('voiceschanged',refreshVoices);
+  function speak(text,lang=caller.value){
+    if(!supported||!caller.value||!text)return;
+    try{
+      const u=new SpeechSynthesisUtterance(text);
+      u.lang=lang;
+      const v=synth.getVoices().find(v=>v.voiceURI===voices.value&&lang===caller.value);
+      if(v)u.voice=v;
+      u.rate=.97;
+      u.onerror=e=>{if(!['interrupted','canceled'].includes(e.error))note.textContent='Audio nicht verfügbar. Prüfe Geräte-Stimme und Lautstärke.'};
+      synth.speak(u);
+    }catch{note.textContent='Sprachausgabe fehlgeschlagen.'}
+  }
+  const scoreText=n=>n===0?(de()?'Keine Punkte':'No score'):n===180?(de()?'Einhundertachtzig!':'One hundred and eighty!'):String(n);
+  function preview(n){synth?.cancel();speak(scoreText(n))}
+  caller.onchange=()=>{synth?.cancel();save('crazyfrog-caller',caller.value);refreshVoices();preview(180)};
+  voices.onchange=()=>{save('cf-voice-'+caller.value,voices.value);preview(180)};
+  byId('preview-voice').onclick=()=>preview(180);
+  byId('stop-voice').onclick=()=>synth?.cancel();
+  const pad=byId('voice-pad');
+  const singles=Array.from({length:21},(_,i)=>i);
+  const darts=new Set([25,50,...singles,...singles.map(n=>2*n),...singles.map(n=>3*n)]);
+  const scores=new Set();
+  for(const a of darts)for(const b of darts)for(const c of darts)scores.add(a+b+c);
+  for(const n of [...scores].sort((a,b)=>a-b)){
+    const b=make('button',String(n));b.type='button';
+    b.onclick=()=>{if(!caller.value){caller.focus();return}preview(n)};
+    pad.append(b);
+  }
+  shell.inert=true;welcome.hidden=false;
+  document.body.classList.add('at-start');
+  start.onclick=()=>{
+    welcome.hidden=true;shell.inert=false;document.body.classList.remove('at-start');
+    speak('Hallo Luuk!','de-DE');
+    window.dispatchEvent(new Event('cf-enter'));
+    bot();
   };
+  let said='';
   function announce(kind){
-    if(document.body.dataset.view!=='match'||!caller.value)return;
-    const german=caller.value==='de-DE';
-    const name=config.names[game.player];
-    if(kind==='undo'||kind==='start'||kind==='change')window.speechSynthesis?.cancel();
-    if(kind==='end'||kind==='start')speak(name+(german?' ist dran':' to throw'));
-    if(kind!=='hit')return;
-    if(game.winner!==null)speak(name+(german?' gewinnt':' wins'));
-    else if(game.legWinner!==null)speak(german?'Leg für '+name:'Game shot, '+name);
-    else if(game.bust)speak(german?'Überworfen':'Bust');
-    else if(config.mode==='football'&&game.hits.at(-1)?.credit)speak(german?'Tor':'Goal');
-    else if(!config.mode&&game.hits.length===3)speak(String(game.live.points));
+    if(!welcome.hidden||!caller.value||document.hidden)return;
+    const german=de(),name=config.names[game.player];
+    const x01=!config.mode||config.mode==='x01';
+    if(['undo','start','change'].includes(kind)){synth?.cancel();said=''}
+    function result(row){
+      if(!row)return;
+      const key=row.hits.map(h=>h.id).join(',')+'|'+row.points+'|'+row.bust;
+      if(said===key)return;
+      said=key;
+      speak(row.bust?(german?'Überworfen':'Bust'):scoreText(row.points));
+    }
+    if(kind==='start'||kind==='end'){
+      if(kind==='end'&&x01)result(game.rows.at(-1));
+      const left=game.rest[game.player];
+      const out=x01&&left<=170&&DartGame.checkout(left,3,config.doubleOut).length;
+      speak(name+(out?(german?', noch ':', you require ')+left:(german?' ist dran.':' to throw.')));
+      return;
+    }
+    if(kind!=='hit'&&kind!=='change')return;
+    if(x01&&game.live&&locked())result(game.live);
+    if(game.winner!==null)speak(name+(german?' gewinnt das Match!':' wins the match!'));
+    else if(game.legWinner!=null)speak(name+(game.setWinner!=null?(german?' gewinnt den Satz!':' wins the set!'):(german?' gewinnt das Leg!':' wins the leg!')));
+    else if(config.mode==='football'&&game.hits.at(-1)?.credit)speak(german?'Tor!':'Goal!');
   }
   let timer;
   function bot(){
     clearTimeout(timer);
-    if(!Scoreboard.botTurn||document.body.dataset.view!=='match'||document.hidden)return;
+    if(!welcome.hidden||!Scoreboard.botTurn||document.body.dataset.view!=='match'||document.hidden)return;
     const revision=Scoreboard.revision;
     timer=setTimeout(()=>{
       if(revision!==Scoreboard.revision||!Scoreboard.botTurn||document.hidden||document.body.dataset.view!=='match')return;
