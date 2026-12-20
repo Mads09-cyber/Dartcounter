@@ -1216,8 +1216,10 @@ async function processObservation(image,w,h,epoch) {
   const nearDart=tracked.some(old=>Math.hypot(old.boardPoint[0]-boardPoint[0],old.boardPoint[1]-boardPoint[1])<Math.max(4,margin*1.6));
   const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
   // Match suggestions are limited to visible tips near a wire. The score uses the calibrated hit.
+  const videoModel=phone?phone.videoTipModel:window.FrogVideoLab?.activeModel(id);
+  const videoWeights=nearWire&&!shape.partial&&window.FrogVideoModel?.usableWeights(videoModel,points,w,h)||null;
   const modelPoint=(hub.testing||nearWire&&!shape.partial)&&window.DartTipModel?.suggest(
-    reference,image,w,h,stable,shape.axis,transform);
+    reference,image,w,h,stable,shape.axis,transform,videoWeights);
   const modelHit=modelPoint&&score(...modelPoint);
   const modelLabel=modelHit?(modelHit[0]===0?'0':modelHit[0]===25?'25':modelHit[1]):undefined;
   // Require a visible object for scoring. Reject soft, nearly achromatic shadows.

@@ -30,7 +30,7 @@
     return points;
   }
 
-  function suggest(before,after,width,height,tip,axis,map){
+  function candidates(before,after,width,height,tip,axis,map){
     const board=map(...tip);
     const scale=(dx,dy)=>{
       const p=map(tip[0]+dx,tip[1]+dy);
@@ -38,7 +38,7 @@
     };
     const [u,v]=axis;
     const along=scale(u,v), across=scale(-v,u);
-    if(!(along>=.15&&along<=5&&across>=.15&&across<=5))return null;
+    if(!(along>=.15&&along<=5&&across>=.15&&across<=5))return [];
     const signal=(x,y)=>{
       x=Math.round(x);y=Math.round(y);
       if(x<0||x>=width||y<0||y>=height)return 0;
@@ -47,16 +47,28 @@
         Math.abs(after[i]-before[i]),Math.abs(after[i+1]-before[i+1]),
         Math.abs(after[i+2]-before[i+2]))/75);
     };
-    const candidates=tipCandidates(tip,axis,along,across,signal);
+    return tipCandidates(tip,axis,along,across,signal).map(candidate=>({
+      point:map(candidate.x,candidate.y), values:candidate.values, offset:Math.abs(candidate.a)+Math.abs(candidate.b)
+    })).filter(candidate=>candidate.point.every(Number.isFinite));
+  }
+  function validWeights(weights){
+    return Array.isArray(weights)&&weights.length===coefficients.length&&weights.every(v=>Number.isFinite(v)&&Math.abs(v)<=30);
+  }
+  function choose(list,weights=null){
+    if(weights&&!validWeights(weights))return null;
     let best=null, bestScore=-Infinity;
-    for(const candidate of candidates){
-      const offset=Math.abs(candidate.a)+Math.abs(candidate.b);
-      const logit=candidate.values.reduce((sum,value,i)=>sum+coefficients[i]*value,intercept);
-      const score=1/(1+Math.exp(-logit))-penalty*offset;
+    for(const candidate of list){
+      const coeff=weights||coefficients;
+      const logit=candidate.values.reduce((sum,value,i)=>sum+coeff[i]*value,intercept);
+      const score=weights?logit-.075*candidate.offset:1/(1+Math.exp(-logit))-penalty*candidate.offset;
       if(score>bestScore){bestScore=score;best=candidate;}
     }
-    return best?map(best.x,best.y):null;
+    return best?best.point:null;
   }
-  if(typeof module==='object')module.exports={suggest};
-  else root.DartTipModel={suggest};
+  function suggest(before,after,width,height,tip,axis,map,weights=null){
+    return choose(candidates(before,after,width,height,tip,axis,map),weights);
+  }
+  const api={suggest,candidates,choose,validWeights,initialWeights:()=>coefficients.slice()};
+  if(typeof module==='object')module.exports=api;
+  else root.DartTipModel=api;
 })(globalThis);

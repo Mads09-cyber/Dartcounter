@@ -1,0 +1,105 @@
+CRAZYFROG DARTS – v21.0 · KI-Videotraining
+===========================================
+
+INSTALLATION
+Entpacke das ZIP. Lade die folgenden acht Dateien gemeinsam in den
+Hauptordner des bestehenden GitHub-Repositories und ersetze bei
+Namensgleichheit die bisherige Datei:
+  index.html
+  match-tools.js
+  dart-tip-model.js
+  camera.js
+  phone.js
+  video-model.js
+  video-lab.js
+  video-train-worker.js
+UPDATE-21.txt ist nur diese Anleitung. Keine weiteren Dateien löschen.
+Die bisherigen Konfigurationen, Freigaben, Matchdaten und Caller-Dateien
+bleiben bestehen. match-tools.js ist unverändert aus v20.2 enthalten
+(damit beim Aktualisieren auch der zuletzt bereitgestellte Caller erhalten
+bleibt). Die neue Indexdatei lädt alle nötigen Module mit Versionsangabe.
+Nach GitHub-Pages-Deployment auf iPad und Kamerahandys neu laden.
+
+BENUTZUNG
+1. Auf dem Anzeigegerät Start > Training > KI-Videotraining öffnen.
+2. Eigene oder zur KI-Nutzung freigegebene lokale MP4-Datei (H.264
+   empfohlen) wählen. Keine YouTube-URLs, keine automatischen Downloads.
+   Videos mit feststehender Kamera und klarer Scheibe verwenden.
+3. Gruppe wählen. Lernen ist für beliebige autorisierte Lernvideos.
+   Prüfung A/B nur für separate Aufnahmen des eigenen tatsächlichen
+   Kameraaufbaus A/B. Ein Clip bleibt vollständig in einer Gruppe.
+   Auch verschiedene Ausschnitte derselben Aufnahme nicht aufteilen.
+4. Richtung der tatsächlichen Dartspitze im Bild einstellen. Auf einem
+   ruhigen Bild "Scheibe im aktuellen Bild kalibrieren" drücken. Vier
+   äußere Double-Drahtkreuzungen, vier äußere Triple-Drahtkreuzungen und
+   die Bullmitte nach der angezeigten Reihenfolge im Standbild markieren.
+   Die Lupe hilft beim Feinjustieren. Anschließend speichern.
+   Nach Kameraschnitt oder Lageänderung neu kalibrieren; am besten einen
+   anderen Clip verwenden.
+5. Kurz vor einem einzelnen neuen Treffer Video pausieren und Vorherbild
+   speichern. Mit dem Video-Regler oder +/-0,1 s zum ruhigen Bild nach
+   diesem Treffer gehen (kein weiterer Wurf, keine Hand im Bild).
+6. Nachherbild analysieren, die echte Dartspitze im Standbild antippen,
+   im Feldmenü das tatsächliche Trefferfeld kontrollieren und speichern.
+   Bei unsicherer Spitze überspringen. Ein gespeichertes/übersprungenes
+   Nachherbild ist das nächste Vorherbild. Bei Entfernung der Darts oder
+   Sprüngen im Video erneut ein passendes Vorherbild aufnehmen.
+7. Weitere Beispiele aus unabhängigen Clips sammeln. Für einen ersten
+   Versuch 60–100 Lerntreffer und je 40–50 eigene Prüftreffer für A/B.
+   Später insgesamt 200–500 unterschiedliche Beispiele und schwierige
+   Treffer nahe Doppeln/Triples ergänzen. Mindestens 30 geeignete
+   Lernwürfe aus 2 Clips (je >=5), mindestens 20 Prüfwürfe pro Kamera
+   aus 2 unabhängigen Clips (je >=5).
+8. "Modell trainieren & prüfen" auslösen. Die App zeigt Vergleich
+   zur bisherigen Spitzenkorrektur: korrekte Felder und mittleren
+   Spitzenfehler. Keine Auswertung behauptet die Gesamtgenauigkeit
+   der automatischen Live-Erkennung. Nur bei Verbesserung mit mindestens
+   zwei korrigierten Fehlern in zwei Prüfclips, ohne neue Feldfehler und
+   ohne höheren mittleren Positionsfehler wird eine Kamera freigegeben.
+   Die Prüfung muss zum unveränderten eigenen Kameraaufbau passen.
+9. Freigegebenes Modell optional einschalten. Es liefert Vorschläge
+   nahe Drähten, sofern die Kalibrierung zur geprüften Perspektive passt.
+   Die reguläre Spielewertung bleibt unverändert. Auch die schon
+   vorhandene persönliche Lernfunktion für bestätigte Kamerakorrekturen
+   bleibt erhalten. Bei einem Fehler Videovorschläge wieder abschalten.
+10. "Datensatz exportieren" sichert die beschrifteten Beispiele als
+    JSON (Zeitpunkte, Bildmaße, Kalibrierpunkte, Zielpunkte, Merkmale).
+    Originalvideos separat aufbewahren. Export enthält keine Filme.
+    Bei weiteren Änderungen der Beispiele wird das Videomodell erst
+    nach neuer Prüfung wieder zur Aktivierung angeboten.
+
+TECHNIK
+Trainiert wird lokal ein kleiner linearer Rangierer für die bereits
+vorhandenen möglichen Dartspitzen. Vorher-/Nachher-Bilder werden aus
+einem lokalen Video gelesen; es werden die Merkmale pro Kandidat
+gespeichert. Das Modell lernt, Kandidaten nahe der bestätigten Spitze
+höher zu bewerten. Ganze Lernvideos werden von Prüfsequenzen getrennt.
+Bei einem nicht erkannten Treffer gibt es kein lernbares Kandidatenpaar;
+als markierter Prüfpunkt zählt er weiter als nicht erkannt. Das Modul
+trainiert weder den kompletten Detektor noch Ereignisse wie Abpraller,
+Entfernung oder vollständig verdeckte Spitzen. Keine Rechen-API und
+keine neuen Cloud-Kosten. Videodaten sowie die bis zu 1.000 Beispiele
+bleiben lokal, geprüfte Koeffizienten werden bei aktivierter Funktion
+über die vorhandene WebRTC-Verbindung an die Kamera übertragen.
+Videos werden nicht dauerhaft vom Browser gespeichert. Beim Löschen
+des Browserspeichers gehen Datensatz und lokales Modell verloren.
+
+DEEPDARTS
+Das Forschungsprojekt wurde geprüft:
+https://github.com/wmcnally/deep-darts
+https://arxiv.org/abs/2105.09880
+Das Projekt ist eine sinnvolle Option für eine spätere Erweiterung,
+verwendet allerdings ein separates TensorFlow/YOLO-Modell mit Gewichten
+aus einem externen Datensatz. Die Veröffentlichungsrechte der Gewichte
+und eine getestete Browser-Konvertierung konnten nicht bestätigt
+werden. Daher ist es in v21.0 nicht eingebunden. Für einen späteren
+Vergleich benötigen wir autorisierte Modellgewichte und eigene
+beschriftete Testaufnahmen.
+
+TESTSTATUS
+JavaScript-Syntax, automatische Vergleichstests des neuen Modells,
+Browser-MP4-Import, Kalibrierung, Markierung, lokales Speichern, Export
+und Persistenz nach Reload getestet. Vergleichstests verwenden
+synthetische Beispiele. Noch kein Nachweis einer Genauigkeitsverbesserung
+an tatsächlichen Aufnahmen und kein Test auf dem konkreten iPad.
+Nicht auf GitHub veröffentlicht.

@@ -11,6 +11,20 @@
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
 .verifying body{visibility:hidden}.verifying:before{content:'Zugriff wird geprüft …';position:fixed;inset:30% 0;text-align:center}
+#vl-panel{margin-top:14px}#vl-panel[open]>summary{margin-bottom:12px}
+#vl-panel>*+*:not([hidden]),#vl-workspace>*+*:not([hidden]),.vl-model>*+*{margin-top:10px}
+#vl-video{display:block;width:100%;max-height:46dvh;background:#080b09;border-radius:12px}
+#vl-canvas,#vl-zoom{display:block;width:100%;height:auto;touch-action:none;background:#080b09;border-radius:10px}
+.vl-marking{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,160px);gap:10px;align-items:start}
+.vl-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.vl-toolbar label{flex:1 1 200px;min-width:0}
+.vl-toolbar button{flex:0 1 auto}
+.vl-seek{align-items:center;justify-content:center;gap:6px}
+.vl-seek button{padding:9px 10px}.vl-seek span{min-width:100px;text-align:center;font-variant-numeric:tabular-nums}
+.vl-model{border-top:1px solid var(--line);padding-top:16px}
+.vl-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.vl-compare>div{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--base)}
+@media(max-width:600px){.vl-marking,.vl-compare{grid-template-columns:1fr}#vl-zoom-wrap{width:140px}.vl-toolbar button{flex:1 1 auto}}
 </style></head>
 <body data-view="home">
 <section class="panel" id="gate">
@@ -231,6 +245,74 @@ Gast</textarea></label>
     <button id="start-training" type="button">Segmenttraining starten</button>
     <p id="training-status" role="status"></p>
   </section>
+  <details class="panel motion-panel" id="vl-panel">
+    <summary>KI-Videotraining <span class="muted">· Treffererkennung</span></summary>
+    <p class="muted">Importiere eigene oder zur Nutzung freigegebene MP4-Videos. Markiere je einen sichtbaren Treffer. Die App trainiert die lokale Spitzenkorrektur und prüft sie an getrennten eigenen Videos. Videos bleiben auf diesem Gerät.</p>
+    <div class="vl-toolbar">
+      <label>Video auswählen<input id="vl-file" type="file" accept="video/mp4,video/quicktime,video/*"></label>
+      <button type="button" class="secondary" id="vl-remove" disabled>Beispiele dieses Videos löschen</button>
+    </div>
+    <div id="vl-workspace" hidden>
+      <div class="stat-filters">
+        <label>Gruppe des gesamten Videos<select id="vl-role">
+          <option value="train">Lernen (eigene oder freigegebene Videos)</option>
+          <option value="A">Prüfung · eigener Kameraaufbau A</option>
+          <option value="B">Prüfung · eigener Kameraaufbau B</option>
+        </select></label>
+        <label>Spitze im Bild<select id="vl-direction">
+          <option value="0,-1">oben</option><option value="0,1">unten</option>
+          <option value="-1,0">links</option><option value="1,0">rechts</option>
+        </select></label>
+      </div>
+      <video id="vl-video" controls playsinline preload="metadata"></video>
+      <div class="actions vl-seek">
+        <button type="button" data-vl-seek="-1">−1 s</button>
+        <button type="button" data-vl-seek="-0.1">−0,1 s</button>
+        <span id="vl-position" aria-live="off">–</span>
+        <button type="button" data-vl-seek="0.1">+0,1 s</button>
+        <button type="button" data-vl-seek="1">+1 s</button>
+      </div>
+      <button id="vl-calibrate" type="button">Scheibe im aktuellen Bild kalibrieren</button>
+      <p id="vl-step-status" class="muted"></p>
+      <div class="vl-toolbar">
+        <label>Kalibrierpunkt<select id="vl-anchor" disabled></select></label>
+        <button id="vl-cal-reset" type="button" disabled>Markierungen löschen</button>
+        <button id="vl-cal-save" type="button" class="secondary" disabled>Kalibrierung speichern</button>
+      </div>
+      <div class="vl-toolbar">
+        <button id="vl-before" type="button" disabled>Vorherbild speichern</button>
+        <button id="vl-after" type="button" disabled>Nachherbild analysieren</button>
+      </div>
+      <small id="vl-before-status" class="muted"></small>
+      <div id="vl-marking" class="vl-marking" hidden>
+        <canvas id="vl-canvas" hidden aria-label="Standbild zur Markierung der Drahtkreuzungen und des echten Einschlagpunkts"></canvas>
+        <div id="vl-zoom-wrap" hidden>
+          <small class="muted">Lupe · zum Feinjustieren tippen</small>
+          <canvas id="vl-zoom" width="180" height="180" aria-label="Vergrößerung für genaue Markierung"></canvas>
+        </div>
+      </div>
+      <div class="vl-toolbar">
+        <label>Tatsächliches Trefferfeld<select id="vl-field" disabled><option value="">Spitze markieren und Feld prüfen</option></select></label>
+        <button id="vl-save" type="button" class="primary" disabled>Treffer bestätigen &amp; speichern</button>
+        <button id="vl-skip" type="button" disabled>Überspringen</button>
+      </div>
+    </div>
+    <p id="vl-status" role="status" aria-live="polite"></p>
+    <div class="vl-model">
+      <h2>Training &amp; Qualitätsprüfung</h2>
+      <p id="vl-counts" class="muted"></p>
+      <p class="muted">Mindestens 30 geeignete Lernwürfe aus 2 Videos. Pro Kamera mindestens 20 getrennte Prüfwürfe aus 2 Videos mit eigenem, unverändertem Aufbau. Weitere Beispiele erhöhen die Aussagekraft.</p>
+      <div class="actions">
+        <button id="vl-train" type="button" class="primary" disabled>Modell trainieren &amp; prüfen</button>
+        <button id="vl-export" type="button" disabled>Datensatz exportieren</button>
+        <button id="vl-delete" type="button" disabled>Videotraining zurücksetzen</button>
+      </div>
+      <p id="vl-model-status" role="status"></p>
+      <div class="vl-compare"><div><b>Kamera A</b><p id="vl-test-A" class="muted"></p></div><div><b>Kamera B</b><p id="vl-test-B" class="muted"></p></div></div>
+      <label class="toggle"><input id="vl-enable" type="checkbox" disabled> Geprüfte Videovorschläge verwenden</label>
+      <small id="vl-active" class="muted"></small>
+    </div>
+  </details>
 </section>
 <section class="view camera-view" data-screen="camera" aria-labelledby="camera-title" hidden>
   <div class="screen-heading"><h1 id="camera-title">Kamera einrichten</h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
@@ -335,7 +417,8 @@ Gast</textarea></label>
   <video id="sender-preview" playsinline muted></video>
 </section>
 <script type="application/x-frog" data-app="vision.js?v=18.1"></script>
-<script type="application/x-frog" data-app="dart-tip-model.js?v=18.1"></script>
+<script type="application/x-frog" data-app="dart-tip-model.js?v=21.0"></script>
+<script type="application/x-frog" data-app="video-model.js?v=21.0"></script>
 <script type="application/x-frog" data-app="clear-model.js?v=18.1"></script>
 <script type="application/x-frog" data-app="dart-fall-model.js?v=18.1"></script>
 <script type="application/x-frog" data-app="football.js?v=18.1"></script>
@@ -347,14 +430,15 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="score.js?v=18.1"></script>
 <script type="application/x-frog" data-app="fusion.js?v=18.1"></script>
 <script type="application/x-frog" data-app="duo.js?v=18.1"></script>
-<script type="application/x-frog" data-app="phone.js?v=18.1"></script>
-<script type="application/x-frog" data-app="camera.js?v=18.1"></script>
+<script type="application/x-frog" data-app="phone.js?v=21.0"></script>
+<script type="application/x-frog" data-app="camera.js?v=21.0"></script>
 <script type="application/x-frog" data-app="pairing.js?v=18.1"></script>
 <script type="application/x-frog" data-app="stats-data.js?v=18.1"></script>
 <script type="application/x-frog" data-app="stats-ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="design.js?v=18.1"></script>
-<script type="application/x-frog" data-app="match-tools.js?v=20.1"></script>
+<script type="application/x-frog" data-app="match-tools.js?v=20.2"></script>
+<script type="application/x-frog" data-app="video-lab.js?v=21.0"></script>
 <dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
 <p>Für die Nutzungsstatistik senden wir Aufrufe, Spielstarts, Matchsiege und die Anzahl gebuchter Darts nach Eingabeart an Supabase. Eine zufällige Kennung pro Aufruf meldet aktive Sitzungen. Dabei fallen technische Verbindungsdaten wie die IP-Adresse an.</p>
 <p>Keine Spielernamen, Kamerabilder oder Trefferpositionen. Die Auswahl bleibt auf diesem Gerät gespeichert. Du kannst sie in den Einstellungen ändern. Spielen geht auch ohne Statistik.</p>

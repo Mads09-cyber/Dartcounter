@@ -30,6 +30,7 @@ window.FrogPhone=(()=>{
      run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 17.1';
    }
    const hub={
+     get videoTipModel(){return window.FrogVideoModel?.validModel(ctx.videoTipModel)?ctx.videoTipModel:null;},
      get learning(){return ctx.learning===true;},get running(){return !!run;},get testing(){return ctx.test;},
      get watchClear(){return !!(ctx.watchClear??ctx.locked);},get hold(){return !!ctx.hold;},
      locked:()=>!!ctx.locked,turn:()=>ctx.turn,
@@ -106,6 +107,7 @@ window.FrogPhone=(()=>{
    let serial=0,ready=false,dimensions=null,pendingImage=false,error=false;
    const settings=()=>({turn:hub.turn(),locked:Scoreboard.locked(),test:hub.testing,
      watchClear:hub.watchClear,hold:hub.hold,learning:hub.learning,
+     videoTipModel:window.FrogVideoLab?.activeModel(id)||null,
      stamp:now(),preview:api.needPreview(),...api.options()});
    function sync(){
      if(channel?.readyState!=='open')return;
