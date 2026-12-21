@@ -1,0 +1,12 @@
+DeepDarts D2 für CRAZYFROG DARTS
+William McNally et al., DeepDarts: Modeling Keypoints as Objects for Automatic Scorekeeping in Darts using a Single Camera, CVSports 2021
+https://arxiv.org/abs/2105.09880
+https://github.com/wmcnally/deep-darts
+Verwendeter D2-Export (Drittquelle):
+https://github.com/iambhabha/Dart-Vision/blob/ec4f4daf264083a8fd4dda404d2bf17a7cfd4fb6/deepdarts_d2/model.tflite
+SHA-256 TFLite 395cde242447371b5fa8fb37af1117de8425513461db6c3f119bcb5efb279975
+Konvertierung in ONNX, FP32, RGB 800x800 NCHW, beide Ausgabeköpfe, keine Nachschulung.
+SHA-256 ONNX d9dd54344d0d0c359a6e140fc30bbb82c98186552eb502601e198e2581eeed6b
+Die Nutzungsfreigabe für die Gewichte hat der Auftraggeber bestätigt. Ein Abgleich mit dem Originalarchiv von IEEE DataPort erfolgte nicht.
+ONNX Runtime Web 1.20.1 – Microsoft und Mitwirkende. Lizenz und Dritthinweise liegen bei.
+https://github.com/microsoft/onnxruntime/tree/v1.20.1
