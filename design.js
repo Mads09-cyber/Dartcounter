@@ -26,7 +26,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  const board=make('div',undefined,'face');
  $("training-board-wrap").replaceChildren($("training-board"));
  stage.append($('cricket-marks'),board,$('training-board-wrap'),enlarge);
- right.append(q('.visit'),$('review-status'),$('pending-dart'),$('knockout'),$('missing-visit'),$('previous-review'),stage,$('ball-status'),$('game-status'));
+ right.append(q('.visit'),$('review-status'),$('pending-dart'),$('knockout'),$('missing-visit'),$('previous-review'),stage,$('ball-status'),$('game-status'),$('manual-clear'),$('manual-clear-feedback'));
  const manual=btn('Manuelle Eingabe',()=>window.openEntry()),options=btn('',()=>more.showModal());
  options.ariaLabel='Weitere Optionen';options.append(icon('more'));manual.prepend(icon('pen'));$('undo').prepend(icon('undo'));
  bar.append($('undo'),manual,$('next'),options);
@@ -203,3 +203,4 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  }).observe(document.body,{attributes:true,attributeFilter:['data-view']});
  slots.after(testArea);cams.append(next);choose(0);slot(0);
 })();
+

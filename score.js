@@ -156,6 +156,7 @@ function refreshPending(){
   if(!pending&&byId('pending-open')?.dataset)delete byId('pending-open').dataset.manual;
   const unresolved=Boolean(pending||knock||botTurn());
   byId('next').disabled=unresolved||!game.hits.length||(game.winner!==null&&!cameraFinish());
+  byId('manual-clear').disabled=readOnly||botTurn()||Boolean(pending)||Boolean(window.DuoDarts?.testing);
   byId('all-thrown').disabled=unresolved||locked();
   byId('miss').disabled=unresolved||locked();
   byId('finish-training').disabled=unresolved;
@@ -176,7 +177,7 @@ function refreshPending(){
     open.hidden=!detail.hidden;
     open.onclick=()=>{open.dataset.manual='yes';open.hidden=true;detail.hidden=false;};
   }
-  byId('pending-title').textContent=pending.count+' von 3 Darts erfasst · '+(later?'Weiterwerfen oder jetzt prüfen':'Feld unklar');
+  byId('pending-title').textContent=pending.count+' von 3 Darts erfasst · '+(pending.label==='0'?'Möglichen Fehlwurf prüfen':later?'Weiterwerfen oder jetzt prüfen':'Feld unklar');
   const options=pending.odds.filter(({share})=>share>=.01);
   if(pending.personal)options.sort((a,b)=>Number(b.label===pending.personal)-Number(a.label===pending.personal));
   const estimate=byId('pending-estimate');
@@ -312,6 +313,7 @@ function render(){
     if(route.length) message+=' · Checkout '+route.join(' → ');
   }
   byId('game-status').textContent=message;
+  byId('manual-clear-feedback').textContent='';
   const marks=byId('cricket-marks');
   marks.hidden=!cricket;
   if(cricket){
@@ -446,6 +448,11 @@ byId('undo').onclick=()=>{
     persist();render();publish('undo');
     if(window.DartLearning)window.dispatchEvent(new CustomEvent('learning-undo',{detail:{before,after:actions}}));
   } catch(error) {entryStatus(error.message);}
+};
+byId('manual-clear').onclick=()=>{
+  if(window.DuoDarts?.confirmClear()){
+    byId('manual-clear-feedback').textContent='Freie Scheibe bestätigt.';
+  }else byId('manual-clear-feedback').textContent='Bitte zuerst den offenen Treffer prüfen oder kurz auf die Kamera warten.';
 };
 byId('next').onclick=()=>{
   if(cameraFinish()){
@@ -604,3 +611,4 @@ if(readOnly){document.body.classList.add('read-only');document.title='CRAZYFROG 
 window.Scoreboard={get botTurn(){return botTurn();},get game(){return game;},get actions(){return actions;},get revision(){return revision;},
   get missingDarts(){return missingDarts;},setMissingDarts,locked,add,knockouts,matchCameraShots,advance,repeatPractice,refreshPending};
 settings();render();
+

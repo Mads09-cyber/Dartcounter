@@ -9,7 +9,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
   const turn=()=>generation+':'+DartGame.key(board.game);
   const now=()=>performance.now();
   const fusion=DartFusion({turn,resolve:window.FrogPrecision?.resolve,onRefine(original,reading,resolved){
-    if(resolved?.confirmation)return;
+    if(resolved?.confirmation||(resolved||reading).label==='0')return;
     const item=unbooked.find(shot=>shot.observation===original);
     if(!item||!item.confirmation||!resolved&&(reading.partial||reading.confirmation))return;
     const picked=resolved||reading;
@@ -33,7 +33,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       detail.readings.every(r=>r.personal&&r.personal===detail.readings[0].personal)?detail.readings[0].personal:undefined;
     const modelLabel=personal||detail.readings.find(r=>r.label===label&&r.modelLabel)?.modelLabel;
     const suggestion=modelLabel&&modelLabel!==label?(personal?'Persönlicher Vorschlag ':'KI-Vorschlag ')+modelLabel:'';
-    const reason=[detail.reason,suggestion].filter(Boolean).join(' · ');
+    const reason=[label==='0'?'Fehlwurf bestätigen':detail.reason,suggestion].filter(Boolean).join(' · ');
     const meta={origin:'camera',readings,reason,decision:'automatic',modelLabel:suggestion?modelLabel:undefined};
     const weighted=Number.isFinite(detail.picked?.certainty);
     if(weighted){
@@ -42,7 +42,8 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     }
     const conflict=!weighted&&detail.readings.length===2&&detail.readings.every(r=>!r.partial)
       &&detail.readings[0].label!==detail.readings[1].label;
-    const confirmation=Boolean(detail.picked?.confirmation)||conflict;
+    // Zero from an image is only a proposal, never a silently booked miss.
+    const confirmation=label==='0'||Boolean(detail.picked?.confirmation)||conflict;
     let odds=detail.picked?.odds||[];
     if(conflict){
       const weights=new Map();
@@ -105,7 +106,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     const time=now();
     const observations=[...streams].filter(([,state])=>time-state.readyAt<2300)
       .map(([id])=>clears.get(id));
-    if(!observations.every(reading=>reading?.turn===t))return;
+    if(!observations.length||!observations.every(reading=>reading?.turn===t&&time-reading.at<1800))return;
     if(!board.locked()){
       if(observations.some(reading=>reading.removed))board.setMissingDarts(true);
       return;
@@ -152,6 +153,24 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       {removed:[...clears.values()].some(r=>r.removed),personal:unbooked[0].meta.readings.length===1&&window.DartLearning?.enabled?unbooked[0].observation?.personal:null,label:unbooked[0].label,certainty:unbooked[0].meta.certainty,evidence:unbooked[0].observation?.evidence,odds:unbooked[0].odds,count:board.game.hits.length+unbooked.length}:null},
     get knockPending(){return knockout?{count:knockout.shotIds.length}:null},
     resolveKnockout,
+    confirmClear(){
+      if(testing||board.botTurn||finished)return false;
+      fusion.flush(now());
+      if(fusion.waiting())return false;
+      if(knockout&&!resolveKnockout(null))return false;
+      if(unbooked.length)return false;
+      if(board.locked()&&board.game.hits.length){
+        if(board.game.winner!==null){finished=true;window.dispatchEvent(new Event('camera-match-cleared'));}
+        else if(!board.advance(true))return false;
+        else reset();
+      }else{
+        // Do not invent missing throws or end a partially scored visit.
+        generation++;fusion.reset();clears.clear();removedByHand.clear();
+        if(board.game.hits.length)board.setMissingDarts(true);
+      }
+      window.dispatchEvent(new Event('camera-manual-clear'));
+      return true;
+    },
     resolve(value){
       const item=unbooked[0];
       if(!item?.confirmation||board.locked())return false;
@@ -219,7 +238,8 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     clear(id,removed=false,observedTurn=turn()){
       if(observedTurn!==turn())return;
       const firstRemoval=removed&&!clears.get(id)?.removed;
-      clears.set(id,{turn:observedTurn,removed:removed||removedByHand.has(id)});
+      clears.set(id,{turn:observedTurn,removed:removed||removedByHand.has(id),at:now()});
+      if(knockout?.camera===id&&removed&&canResolveKnockout())resolveKnockout(null);
       if(firstRemoval&&unbooked.length)board.refreshPending();
       update();advance();
     }
@@ -245,3 +265,4 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
   });
   setInterval(()=>{update();fusion.flush(now());advance();},80);
 }
+

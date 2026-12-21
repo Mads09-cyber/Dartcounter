@@ -388,6 +388,18 @@ function verifyGeometry(image){
 let lastFresh=0, lastRecovery=0, stalled=false, firstFrame=false, reconnectSent=false;
 const status=message=>{if(byId('status').textContent!==message)byId('status').textContent=message;};
 
+function confirmManualClear(){
+  if(!empty||!transform||analysisPaused||analysisError)return;
+  analysisEpoch++;disposeWorker();deepAttempt=null;
+  awaitingClear=true;rearmRequested='capture';canSetEmptyReference=false;
+  clearFrames=0;clearConfirmed=false;candidate=null;motionWindow=0;quiet=0;
+  loss=null;fallHistory=[];previous=null;
+  // Wait for a new, stationary image after the human confirmation.
+  detectStatus('Freie Scheibe bestätigt · neues Livebild wird geprüft','checking');
+}
+if(!phone)window.addEventListener('camera-manual-clear',()=>{
+  if(!remote?.running)confirmManualClear();
+});
 window.addEventListener('manual-advance',()=>{
   if(!empty)return;
   awaitingClear=true;
@@ -927,15 +939,16 @@ byId('save-calibration').onclick=()=>{
 byId('direction').addEventListener('change',save);
 sensitivity.addEventListener('change',save);
 let deepAttempt=null;
-function setReference(image){
+function setReference(image, refineCalibration=true){
   deepAttempt=null;deepDarts.start();
   empty=image;reference=image;tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
   if(window.BoardRegistration){
-    const refined=window.BoardRegistration.refine(fit,image,raw.width,raw.height);
-    transform=refined.map;
-    inverse=refined.project;
+    if(refineCalibration){
+      const refined=window.BoardRegistration.refine(fit,image,raw.width,raw.height);
+      transform=refined.map;inverse=refined.project;
+      boardInfo=describeBoard()+(refined.count?' · '+refined.count+'/40 Ringabschnitte vermessen':' · Markierungen aktiv');
+    }
     stabilize=window.BoardRegistration.tracker(image,raw.width,raw.height,measuredPixels);
-    boardInfo=describeBoard()+(refined.count?' · '+refined.count+'/40 Ringabschnitte vermessen':' · Markierungen aktiv');
   }
   boardColors=readBoardColors(image,raw.width,raw.height,inverse);
   rearmButton.textContent=defaultRearmLabel();
@@ -1106,18 +1119,22 @@ function dartGone(dart,image,shift){
 }
 function clearBoard(image,threshold,w,allowRecovery=false){
   const emptyShift=brightnessOffset(image,empty);
-  let restored=0;
+  let restored=0,present=0;
   for(const dart of tracked){
     const gone=dartGone(dart,image,emptyShift);
-    if(gone===false)return false;
-    if(gone)restored++;
+    if(gone===false)present++;
+    if(gone===true)restored++;
   }
-  // The model can only relax the background comparison after tracked darts
-  // have disappeared. It cannot override a visible or unresolved fingerprint.
+  // A stale fingerprint may survive a tiny registration shift. Only the
+  // stricter aligned empty-board check can override it, never broad motion.
   function recover(){
-    if(!allowRecovery||restored!==tracked.length||!window.DartClearModel)return false;
-    return window.DartClearModel.free(image,empty,measuredPixels,w,emptyShift);
+    if(!allowRecovery||!window.DartClearModel)return false;
+    if(restored===tracked.length)return window.DartClearModel.free(image,empty,measuredPixels,w,emptyShift);
+    if(areaInMotion(image,empty,emptyShift,Math.max(52,threshold+12),.018))return false;
+    const f=window.DartClearModel.features(image,empty,measuredPixels,w,emptyShift);
+    return f[0]<Math.log(5)&&f[2]<Math.log(36);
   }
+  if(present)return recover();
   if(areaInMotion(image,empty,emptyShift,Math.max(44,threshold+10),.026))return recover();
   // Look for local clusters. Scattered compression artefacts across the
   // board must not add up to the silhouette of a remaining dart.
@@ -1142,18 +1159,11 @@ function watchForFall(image,threshold,w,turn,broadMotion){
     loss=null;
     return false;
   }
-  const model=window.DartFallModel;
   const now=performance.now();
-  if(broadMotion&&quiet===0)recentHand=now;
-  if(now-lastFallFrame>450)fallHistory=[];
+  if(now-lastFallFrame>450)loss=null;
   lastFallFrame=now;
   const offset=brightnessOffset(image,empty);
   const states=tracked.map(dart=>dartGone(dart,image,offset));
-  if(model){
-    fallHistory.push({at:now,present:tracked.filter((dart,i)=>states[i]===false).map(dart=>dart.shotId),
-      values:model.appearance(image,reference,empty,measuredPixels,w)});
-    fallHistory=fallHistory.filter(frame=>now-frame.at<=760);
-  }
   const fallen=tracked.filter((dart,i)=>{
     const gone=states[i];
     if(gone===false)dart.handRemoval=false;
@@ -1165,24 +1175,13 @@ function watchForFall(image,threshold,w,turn,broadMotion){
     return false;
   }
   const key=fallen.map(dart=>dart.shotId).join(',');
-  if(loss?.key!==key)loss={key,at:now,frames:0,before:[...fallHistory]};
+  if(loss?.key!==key)loss={key,at:now,frames:0};
   candidate=null;
   if(++loss.frames<3||now-loss.at<210)return true;
-  const clear=clearBoard(image,threshold,w);
   const survivors=tracked.filter(dart=>!fallen.includes(dart));
-  const survivorView=survivors.length>0&&survivors.every(dart=>dartGone(dart,image,offset)===false);
-  const newPixel=k=>colorDistance(reference,empty,k)<18&&colorDistance(image,empty,k,offset)>=28;
-  const extraObject=survivorView&&measuredPixels.some(i=>
-    newPixel(i)&&[i-1,i+1,i-w,i+w].filter(newPixel).length>=3);
-  const samples=loss.before.map(frame=>frame.values);
-  const probableImpact=model&&model.probability(samples)>=.92;
-  // An incoming transient and a settled image with no new object allow a zero.
-  // Disappearance alone could be a hand outside the calibrated area.
-  const transient=loss.before.some(frame=>frame.values[2]>=.002&&
-    fallen.every(dart=>frame.present.includes(dart.shotId)))&&
-    fallHistory.filter(frame=>frame.at>=loss.at).slice(-2).every(frame=>frame.values[2]<.0006);
+  // Loss alone cannot prove a new throw or a zero.
   if(!hub.knock(id,{turn,shotIds:fallen.map(dart=>dart.shotId),
-    automatic:Boolean((clear||survivorView&&!extraObject)&&transient&&probableImpact)})){
+    automatic:false})){
     loss=null;
     return false;
   }
@@ -1247,7 +1246,7 @@ async function processObservation(image,w,h,epoch) {
   // Coherent motion blocks the shape search while hands obscure the board.
   const broadMotion=still>measuredPixels.length*.012 &&
     areaInMotion(image,previous,illumination,Math.max(45,threshold+12),.008);
-  if(watchForFall(image,threshold,w,observationTurn,broadMotion))return;
+  if(broadMotion)recentHand=performance.now();
   quiet=broadMotion?0:quiet+1;
   movingFrames=quiet===0?movingFrames+1:0;
   if(movingFrames===10)detectStatus('Große Bildänderung · Blick auf die Scheibe freihalten','checking');
@@ -1260,18 +1259,17 @@ async function processObservation(image,w,h,epoch) {
   if(tracked.length||awaitingClear||rearmRequested||watchClear){
     const now=performance.now();
     const reportDue=!clearConfirmed||now-lastClearReport>=480;
-    if(!reportDue&&still<motionThreshold&&!motionWindow)return;
+    if(!reportDue&&still<motionThreshold&&!motionWindow&&!rearmRequested)return;
     const takingReference=rearmRequested==='capture';
     const cleared=takingReference?
       !areaInMotion(image,previous,illumination,Math.max(25,threshold+4),.004):
-      clearBoard(image,threshold,w,quiet>=3&&!rearmRequested);
+      clearBoard(image,threshold,w,quiet>=3&&still<motionThreshold&&!rearmRequested);
     if(cleared){
       if(!clearConfirmed){
         if(!clearFrames++)clearSince=now;
-        if(clearFrames<(takingReference?5:4)||now-clearSince<(takingReference?550:390))return;
-        if(takingReference){geometry=signature(image);save();}
+        if(clearFrames<5||now-clearSince<(takingReference?650:480))return;
         removedThisTurn||=tracked.length>0;
-        setReference(image);
+        setReference(image,false);
         clearConfirmed=true;
         hub.feed(id,true);
         detectStatus('Scheibe frei · Erkennung bereit','ready');
@@ -1297,6 +1295,9 @@ async function processObservation(image,w,h,epoch) {
       return;
     }
   }
+  // Check a likely impact-related disappearance only after giving an empty
+  // board priority. Hand removal must not create a new zero.
+  if(watchForFall(image,threshold,w,observationTurn,broadMotion))return;
   if((!hub.testing&&(turnLocked()||hub.hold)) || !motionWindow){candidate=null;return;}
   if(shotTurn!==hub.turn()){candidate=null;motionWindow=0;return;}
   if(changed?.length!==w*h||novel?.length!==w*h){
@@ -1708,7 +1709,7 @@ if(phone){
     },
     options,
     advance(){if(empty){awaitingClear=true;clearFrames=0;clearConfirmed=false;candidate=null;detectStatus('Darts entfernen','waiting');}},
-    check(){rearmButton.click();}
+    check(){rearmButton.click();},confirmManualClear
   };
 }
 return {
@@ -1744,3 +1745,4 @@ if(new URLSearchParams(location.search).get('camera')==='1'){
   window.DartCameras.B=createDartCamera('B');
 }
 }
+
