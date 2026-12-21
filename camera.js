@@ -12,7 +12,7 @@ const deepDarts=(()=>{
   function start(){
     if(worker||!window.Worker||!window.WebAssembly||Date.now()<retryAfter)return;
     try{
-      const current=worker=new Worker('deepdarts/worker.js?v=22.0');
+      const current=worker=new Worker('worker.js?v=23.0');
       current.onerror=e=>{if(worker===current)reset(e.message)};
       current.onmessage=({data})=>{
         if(current!==worker)return;
