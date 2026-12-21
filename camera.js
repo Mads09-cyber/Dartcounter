@@ -1,5 +1,60 @@
 'use strict';
 if(!readOnly){
+// One lazy local D2 runner per page. The preview and manual game never depend on it.
+const deepDarts=(()=>{
+  let worker=null,ready=false,serial=0,job=null,retryAfter=0,initTimer;
+  function reset(reason){
+    clearTimeout(initTimer);ready=false;worker?.terminate();worker=null;
+    retryAfter=Date.now()+60000;
+    if(job){clearTimeout(job.timer);job.finish(null);job=null}
+    console.warn('DeepDarts D2 – bisherige Erkennung aktiv',reason);
+  }
+  function start(){
+    if(worker||!window.Worker||!window.WebAssembly||Date.now()<retryAfter)return;
+    try{
+      const current=worker=new Worker('deepdarts/worker.js?v=22.0');
+      current.onerror=e=>{if(worker===current)reset(e.message)};
+      current.onmessage=({data})=>{
+        if(current!==worker)return;
+        if(data.error){reset(data.error);return}
+        if(data.ready){clearTimeout(initTimer);ready=true;return}
+        if(job&&data.id===job.id){
+          clearTimeout(job.timer);job.finish(data.found);job=null;
+        }
+      };
+      initTimer=setTimeout(()=>reset('Ladezeit überschritten'),90000);
+      current.postMessage({init:true});
+    }catch(e){reset(e)}
+  }
+  function predict(image,w,h,project){
+    start();
+    if(!ready||job)return null;
+    return new Promise(finish=>{
+      try{
+        const id=++serial, grid=new Float32Array(3362);
+        for(let j=0,k=0;j<=40;j++)for(let i=0;i<=40;i++){
+          const xy=project((i-20)*34/3,(j-20)*34/3);
+          grid[k++]=xy[0];grid[k++]=xy[1];
+        }
+        job={finish,id,timer:setTimeout(()=>reset('Zeitlimit'),5500)};
+        const pixels=image.slice();
+        worker.postMessage({id,grid,image:pixels,w,h},[pixels.buffer,grid.buffer]);
+      }catch(e){reset(e);finish(null)}
+    });
+  }
+  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  function match(found,measured,old){
+    if(!Array.isArray(found))return null;
+    const anchors=[null,[-26.59,-167.91],[26.59,167.91],[-167.91,26.59],[167.91,-26.59]];
+    const aligned=found.filter(p=>p.cls>0&&p.cls<=4&&p.conf>=.35&&distance(p.point,anchors[p.cls])<10);
+    if(aligned.length<2)return null;
+    const tips=found.filter(p=>p.cls===0&&p.conf>=.55&&Math.hypot(...p.point)<=190&&
+      distance(p.point,measured)<=8&&!old.some(t=>distance(p.point,t.boardPoint)<5));
+    return tips.length===1?tips[0]:null;
+  }
+  return {start,predict,match};
+})();
+
 window.DartCameras={};
 function createDartCamera(id,phone=null){
 const first=id==='A';
@@ -47,7 +102,7 @@ function saved(){
 function save(){
   if(!deviceKey||!transform)return;
   try{localStorage.setItem('crazyfrog-cal-'+deviceKey,JSON.stringify({points,geometry,w:raw.width,h:raw.height,
-    direction:byId('direction').value,sensitivity:sensitivity.value}));}catch{}
+    autoRms,direction:byId('direction').value,sensitivity:sensitivity.value}));}catch{}
 }
 
 const video=phone?document.getElementById('sender-preview'):byId('video'), canvas=byId('board'), context=canvas.getContext('2d');
@@ -150,7 +205,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 17.1';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 23.0';
   },
   heartbeat(ready,recovered){
     phoneImages++;
@@ -313,9 +368,13 @@ function verifyGeometry(image){
     clearFrames=motionWindow=0;
     clearConfirmed=false;
     hub.feed(id,false);
-    if(driftFrames===8)detectStatus('Scheibe freihalten · bei verschobener Kamera neu kalibrieren','error');
+    if(driftFrames===8){
+      detectStatus('Kamera verschoben oder verdeckt · Wertung pausiert','error');
+      status('Scheibe freihalten. Falls die Schablone verrutscht ist, automatisch neu kalibrieren.');
+    }
     return false;
   }
+  if(driftFrames>=8)status('Kameraposition wiederhergestellt.');
   if(driftFrames&&!armPending&&!armedVerify)detectStatus(empty?'Kameraposition geprüft':'Kamera wird vorbereitet …',empty?'ready':'setup');
   driftFrames=0;
   if(verifyFrames){
@@ -349,6 +408,7 @@ rearmButton.onclick=()=>{
 };
 
 function resetVision() {
+  stopMeasure();automatic=null;autoRms=0;
   remote?.stop();
   resetArm();armRequested=false;analysisPaused=false;liveCheck.textContent='Nur Livebild testen';
   analysisEpoch++;analysisError=false;disposeWorker();
@@ -651,6 +711,15 @@ function paintCalibration(){
   if(!frozen)return;
   context.drawImage(frozen,0,0);
   drawCalibration();
+  if(automatic&&fit){
+    const [x,y]=inverse(0,-134);
+    const r=Math.max(11,Math.min(canvas.width,canvas.height)*.032);
+    context.save();
+    context.fillStyle='#beff48';context.beginPath();context.arc(x,y,r,0,Math.PI*2);context.fill();
+    context.fillStyle='#10150d';context.textAlign='center';context.textBaseline='middle';
+    context.font='bold '+Math.round(r*.96)+'px sans-serif';context.fillText('20',x,y);
+    context.restore();return;
+  }
   const selected=Number(anchorSelect.value);
   const marker=(point,label,color)=>{
     if(!point || !point.every(Number.isFinite))return;
@@ -676,10 +745,78 @@ function paintCalibration(){
   zoomContext.stroke();
 
 }
-byId('calibrate').onclick=()=>{
+let autoJob=null,automatic=null,autoIndex=0,autoRms=0;
+function stopMeasure(){
+  if(autoJob){clearTimeout(autoJob.timer);autoJob.worker.terminate();autoJob=null}
+}
+function modeAuto(mode){
+  calibrationOptions.dataset.mode=mode;
+  byId('auto-review').hidden=mode!=='preview';
+  byId('retry-board').hidden=mode==='busy';
+  byId('edit-board').hidden=mode!=='preview';
+  byId('save-calibration').hidden=mode==='busy';
+  freezeButton.hidden=mode!=='manual';
+  byId('save-calibration').textContent=mode==='preview'?'20 stimmt · Speichern & testen':'Speichern & testen';
+}
+function showAutomatic(){
+  if(!automatic)return;
+  points=automatic.sets[autoIndex].map(p=>p.slice());
+  autoRms=automatic.rms;
+  refreshCalibration();
+  byId('calibration-count').textContent=automatic.count+' von 81 Referenzpunkten · Linienabweichung '+autoRms.toFixed(1)+' mm (geschätzt)';
+  byId('calibration-note').textContent='Liegt die grüne 20 richtig? Sonst auf der Scheibe in die echte 20 tippen.';
+  modeAuto('preview');
+}
+function autoStart(){
+  if(!beginMarking())return;
+  holdStill=true;
+  const w=frozen.width,h=frozen.height,frame=frozen;
+  const note=byId('calibration-note');
+  modeAuto('busy');
+  note.textContent='Bull und Ringe werden vermessen …';
+  detectStatus('Kalibrierung läuft','checking');
+  byId('calibration-count').textContent='';
+  const finish=result=>{
+    if(frame!==frozen||!marking)return;
+    stopMeasure();
+    if(result?.sets?.length!==20){
+      modeAuto('manual');freezeButton.textContent='Livebild fortsetzen';
+      refreshCalibration();note.textContent=(result?.error||'Automatik nicht verfügbar.')+' Starte manuell mit Doppel 20 / 1.';
+      detectStatus('Manuelle Kalibrierung','setup');return;
+    }
+    automatic=result;autoIndex=0;showAutomatic();
+    // The foreshortened side is farther from the camera. The tip points
+    // towards the near side. Leave the existing choice for ambiguous views.
+    const center=fit.project(0,0);
+    const edge=Array.from({length:36},(_,i)=>fit.project(170*Math.cos(i*Math.PI/18),170*Math.sin(i*Math.PI/18)));
+    const dx=Math.min(...edge.map(p=>p[0]))+Math.max(...edge.map(p=>p[0]))-2*center[0];
+    const dy=Math.min(...edge.map(p=>p[1]))+Math.max(...edge.map(p=>p[1]))-2*center[1];
+    if(Math.hypot(dx,dy)>Math.min(w,h)*.035){
+      byId('direction').value=Math.abs(dx)>Math.abs(dy)?(dx<0?'-1,0':'1,0'):(dy<0?'0,-1':'0,1');
+    }
+    byId('auto-direction').value=byId('direction').value;
+    detectStatus('Schablone und Spitzenrichtung prüfen','setup');
+  };
+  try{
+    const img=frame.getContext('2d').getImageData(0,0,w,h).data;
+    const worker=new Worker('auto-board.js?v=23.0');
+    autoJob={worker,timer:setTimeout(()=>finish(null),6500)};
+    worker.onmessage=e=>finish(e.data);worker.onerror=()=>finish(null);
+    worker.postMessage({image:img,w,h},[img.buffer]);
+  }catch{finish(null)}
+}
+byId('auto-calibrate').onclick=autoStart;
+byId('retry-board').onclick=autoStart;
+byId('auto-direction').onchange=()=>{byId('direction').value=byId('auto-direction').value};
+byId('edit-board').onclick=()=>{
+  automatic=null;autoRms=0;modeAuto('manual');freezeButton.textContent='Livebild fortsetzen';refreshCalibration();
+};
+
+byId('calibrate').onclick=()=>beginMarking();
+function beginMarking(){
   const direct=latestJPEG&&performance.now()-lastJPEG<1200&&(manualPreview||performance.now()-lastFresh>1200);
   if(!direct&&(video.readyState<2||!video.videoWidth||!raw.width)){status('Starte zuerst die Kamera.');return;}
-  resetVision();
+  resetVision();modeAuto("manual");
   if(!direct){
     const nativeScale=Math.min(1,1920/Math.max(video.videoWidth,video.videoHeight));
     canvas.width=raw.width=Math.round(video.videoWidth*nativeScale);
@@ -693,8 +830,8 @@ byId('calibrate').onclick=()=>{
   calibrationOptions.hidden=false;
   status('Scheibe frei lassen und neun Punkte im Livebild markieren.');
   detectStatus('Kalibrierung · Livebild','setup');
-  refreshCalibration();
-};
+  refreshCalibration();return true;
+}
 anchorSelect.onchange=refreshCalibration;
 for(const [id,dx,dy] of [['nudge-left',-1,0],['nudge-up',0,-1],['nudge-down',0,1],['nudge-right',1,0]]){
   byId(id).onclick=()=>{
@@ -710,6 +847,14 @@ canvas.addEventListener('pointerdown',event=>{
   if(!marking||drag)return;
   const point=canvasPoint(event);
   if(point[0]<0 || point[1]<0 || point[0]>raw.width || point[1]>raw.height)return;
+  if(autoJob)return;
+  if(automatic){
+    const [x,y]=fit.map(...point);
+    if(Math.hypot(x,y)<27||Math.hypot(x,y)>240)return;
+    const offset=Math.round(Math.atan2(x,-y)*10/Math.PI);
+    if(offset%2){byId('calibration-note').textContent='Bitte mittig ins schwarze 20-Feld tippen. Bei abweichenden Farben manuell markieren.';return}
+    autoIndex=(autoIndex+offset+20)%20;showAutomatic();return;
+  }
   const rect=canvas.getBoundingClientRect();
   const tapRadius=22/Math.min(rect.width/canvas.width,rect.height/canvas.height);
   let nearest=Number(anchorSelect.value);
@@ -755,7 +900,7 @@ function installCalibration(){
     status('Die Scheibe nimmt zu wenig oder zu viel Bildfläche ein. Richte die Kamera neu aus.');
     return false;
   }
-  transform=fit.map;inverse=fit.project;uncertainty=fit.rms;
+  transform=fit.map;inverse=fit.project;uncertainty=Math.max(fit.rms,autoRms);
   measuredPixels=mask.subarray(0,length);
   boardInfo=describeBoard();
   sampleStart=0;
@@ -765,7 +910,15 @@ function installCalibration(){
   return true;
 }
 byId('save-calibration').onclick=()=>{
-  if(!fit||byId('save-calibration').disabled||!installCalibration())return;
+  if(autoJob||!marking||!fit||byId('save-calibration').disabled)return;
+  // Save wire contrasts on the display even if analysis runs on the phone.
+  const snapshot=frozen;
+  if(!installCalibration()){
+    byId('calibration-note').textContent='Bildgröße prüfen und neu vermessen.';
+    return;
+  }
+  if(snapshot)geometry=signature(snapshot.getContext('2d').getImageData(0,0,raw.width,raw.height).data);
+  automatic=null;
   save();
   window.dispatchEvent(new CustomEvent('board-calibrated',{detail:id}));
   beginReference();
@@ -773,7 +926,9 @@ byId('save-calibration').onclick=()=>{
 };
 byId('direction').addEventListener('change',save);
 sensitivity.addEventListener('change',save);
+let deepAttempt=null;
 function setReference(image){
+  deepAttempt=null;deepDarts.start();
   empty=image;reference=image;tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
   if(window.BoardRegistration){
     const refined=window.BoardRegistration.refine(fit,image,raw.width,raw.height);
@@ -799,7 +954,7 @@ function beginReference(){
   awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
   rearmButton.textContent=defaultRearmLabel();
   rearmButton.hidden=true;
-  if(remote?.active&&usePhone.checked&&remote.start({points,w:raw.width,h:raw.height})){
+  if(remote?.active&&usePhone.checked&&remote.start({points,w:raw.width,h:raw.height,autoRms})){
     phoneImages=0;
     detectStatus('Handy bereitet Erkennung vor …','checking');status('Scheibe frei lassen · Start am Handy …');
     return;
@@ -811,7 +966,7 @@ function beginReference(){
 }
 armButton.onclick=()=>{
   if(analysisPaused){liveCheck.click();return;}
-  if(!transform||marking){status('Markiere zuerst die neun Punkte unter „Kalibrieren“.');return;}
+  if(!transform||marking){status('Starte zuerst die automatische oder manuelle Kalibrierung.');return;}
   if(stalled&&!remote?.active){recoverButton.click();return;}
   if(tracked.length&&!analysisError){if(!rearmRequested)rearmButton.click();return;}
   beginReference();
@@ -863,6 +1018,31 @@ function brightnessOffset(image,baseline){
   }
   return offsets.map(values=>Math.max(-45,Math.min(45,values.sort((a,b)=>a-b)[Math.floor(values.length/2)]||0)));
 }
+// Some phones change gain (in addition to an additive brightness shift).
+// Estimate it from widely distributed unchanged board pixels. Only retry
+// the rejected observation when a single gain explains almost all samples.
+function correctExposure(image,base){
+  const step=Math.max(1,Math.floor(measuredPixels.length/1600)),ratios=[];
+  for(let n=0;n<measuredPixels.length;n+=step){
+    const i=4*measuredPixels[n],sum=base[i]+base[i+1]+base[i+2];
+    if(sum>265&&sum<710)ratios.push((image[i]+image[i+1]+image[i+2])/sum);
+  }
+  if(ratios.length<100)return null;
+  ratios.sort((a,b)=>a-b);
+  const gain=ratios[Math.floor(ratios.length/2)];
+  if(gain<.6||gain>1.5||Math.abs(gain-1)<.06)return null;
+  let tested=0,good=0;
+  for(let n=0;n<measuredPixels.length;n+=step){
+    const i=4*measuredPixels[n];
+    const error=Math.max(...[0,1,2].map(c=>Math.abs(image[i+c]-Math.min(255,base[i+c]*gain))));
+    tested++;if(error<13)good++;
+  }
+  if(good<.94*tested)return null;
+  const copy=image.slice();
+  for(let i=0;i<copy.length;i+=4){copy[i]/=gain;copy[i+1]/=gain;copy[i+2]/=gain}
+  return copy;
+}
+
 function areaInMotion(a,b,offset,limit,fraction){
   const step=Math.max(1,Math.floor(measuredPixels.length/4800)),w=raw.width;
   let dense=0;
@@ -1057,7 +1237,10 @@ async function processObservation(image,w,h,epoch) {
   const motionThreshold=tracked.length?Math.max(6,Math.floor(minPixels*.3)):
     Math.max(8,Math.floor(minPixels*.55));
   if(still>=motionThreshold){
-    if(!motionWindow){onset=performance.now();shotTurn=hub.turn();}
+    // A missed change must not lend its old timestamp to a new throw.
+    if(!motionWindow||(motionWindow<=18&&performance.now()-onset>440)){
+      candidate=null;onset=performance.now();shotTurn=hub.turn();
+    }
     motionWindow=22;
   }
   else if(motionWindow)motionWindow--;
@@ -1123,8 +1306,17 @@ async function processObservation(image,w,h,epoch) {
     changed.fill(0);
     novel.fill(0);
   }
-  const referenceShift=brightnessOffset(image,reference);
-  const count=difference(image,reference,threshold,changed,referenceShift);
+  const actualImage=image;
+  let referenceShift=brightnessOffset(image,reference);
+  let count=difference(image,reference,threshold,changed,referenceShift);
+  if(count>w*h*.045){
+    const normal=correctExposure(image,reference);
+    if(normal){
+      image=normal;changed.fill(0);
+      referenceShift=brightnessOffset(image,reference);
+      count=difference(image,reference,threshold,changed,referenceShift);
+    }
+  }
   if(count<(tracked.length?7:minPixels)){candidate=null;return;}
   if(count>w*h*.045){
     detectStatus('Große Bildänderung. Prüfe Licht und Kameraposition. Bei Bedarf unter Diagnose die Referenz erneuern.');
@@ -1182,6 +1374,10 @@ async function processObservation(image,w,h,epoch) {
   if(candidate && Math.hypot(candidate[0][0]-point[0],candidate[0][1]-point[1])<=(shape.partial?3:5))candidate.push(point);
   else candidate=[point];
   candidate.axis=shape.axis;
+  if(candidate.length===1){
+    const prediction=deepDarts.predict(actualImage,w,h,inverse);
+    deepAttempt=prediction?{prediction,candidate,reference,turn:shotTurn}:null;
+  }
   if(candidate.length<(robust||shape.partial?4:3)){detectStatus('Treffer wird geprüft','checking');return;}
   const median=axis=>candidate.map(p=>p[axis]).sort((a,b)=>a-b)[Math.floor(candidate.length/2)];
   const stable=[median(0),median(1)];
@@ -1211,17 +1407,17 @@ async function processObservation(image,w,h,epoch) {
   const weakSignal=event?.bin===0;
   const confirmation=Boolean(weakSignal||shape.shaftOnly||shape.recovered||
     likely&&(nearWire||shape.partial)&&(likely.share<.8||likely.share-(odds[1]?.share||0)<.35));
-  const scoredPoint=likely&&Math.hypot(...likely.point)<=190?likely.point:boardPoint;
-  const hit=score(...scoredPoint);
+  let scoredPoint=likely&&Math.hypot(...likely.point)<=190?likely.point:boardPoint;
+  let hit=score(...scoredPoint);
   const nearDart=tracked.some(old=>Math.hypot(old.boardPoint[0]-boardPoint[0],old.boardPoint[1]-boardPoint[1])<Math.max(4,margin*1.6));
-  const label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
-  // Match suggestions are limited to visible tips near a wire. The score uses the calibrated hit.
+  let label=hit[0]===0?'0':hit[0]===25?'25':hit[1];
+  // Retain the independent local tip estimate for comparison.
   const videoModel=phone?phone.videoTipModel:window.FrogVideoLab?.activeModel(id);
   const videoWeights=nearWire&&!shape.partial&&window.FrogVideoModel?.usableWeights(videoModel,points,w,h)||null;
   const modelPoint=(hub.testing||nearWire&&!shape.partial)&&window.DartTipModel?.suggest(
     reference,image,w,h,stable,shape.axis,transform,videoWeights);
   const modelHit=modelPoint&&score(...modelPoint);
-  const modelLabel=modelHit?(modelHit[0]===0?'0':modelHit[0]===25?'25':modelHit[1]):undefined;
+  let modelLabel=modelHit?(modelHit[0]===0?'0':modelHit[0]===25?'25':modelHit[1]):undefined;
   // Require a visible object for scoring. Reject soft, nearly achromatic shadows.
   let darker=0, achromatic=0, peak=0;
   for(const pixel of shape.pixels){
@@ -1239,13 +1435,45 @@ async function processObservation(image,w,h,epoch) {
     detectStatus('Schatten erkannt · kein Wurf gebucht','review');
     return;
   }
-  const review=weakSignal?'Schwache Bildänderung':shape.shaftOnly?'Spitze verdeckt':shape.partial?'Spitze teilweise verdeckt':
+  // Only a stable, newly observed dart can be scored. A neural prediction
+  // never emits a second shot or reopens an old turn.
+  let deepReview='',deepObservation=null;
+  const pending=deepAttempt;deepAttempt=null;
+  if(pending&&pending.candidate===candidate&&pending.reference===reference&&pending.turn===shotTurn){
+    let timeout;
+    const found=await Promise.race([pending.prediction,new Promise(ok=>{timeout=setTimeout(()=>ok(null),1100)})]);
+    clearTimeout(timeout);
+    if(epoch!==analysisEpoch||shotTurn!==hub.turn()||pending.turn!==shotTurn||
+        pending.reference!==reference||pending.candidate!==candidate||!transform||analysisPaused||
+        awaitingClear||(!hub.testing&&(turnLocked()||hub.hold)))return;
+    const detection=deepDarts.match(found,measuredPoint,tracked);
+    if(detection){
+      deepObservation=detection;
+      const p=detection.point, neuralHit=score(...p);
+      const field=neuralHit[0]===0?'0':neuralHit[0]===25?'25':neuralHit[1];
+      const gap=Math.hypot(p[0]-measuredPoint[0],p[1]-measuredPoint[1]);
+      if(field===label){
+        const fused=scoredPoint.map((v,i)=>.8*v+.2*p[i]);
+        const combined=score(...fused);
+        if(combined[1]===hit[1])scoredPoint=fused;
+      }else if(nearWire&&!nearDart&&!weakSignal&&!shape.partial&&!usedColor&&
+               field===modelLabel&&detection.conf>=.9&&gap<=4&&wireDistance(...p)>.8){
+        scoredPoint=p;hit=neuralHit;label=field;deepReview='DeepDarts · Feld prüfen';
+      }else if(!modelLabel||modelLabel===label){
+        modelLabel=field;
+      }
+    }
+  }
+  const cloud=window.FrogPrecision?.estimate({shape,stable,map:transform,tracks:trackMotion,margin,scatter,
+    weak:weakSignal,base:shape.partial?measuredPoint:scoredPoint,deep:deepObservation,uncertainty});
+  const hidden=!!(shape.partial||cloud?.cover);
+  const review=deepReview?deepReview:weakSignal?'Schwache Bildänderung':shape.shaftOnly?'Spitze verdeckt':shape.partial?'Spitze teilweise verdeckt':
     usedColor?'Nahe am Draht · Farbhinweis genutzt':nearWire?'Nahe am Draht':
     nearDart?'Darts sehr dicht':shape.length<11?'Wenig Bildinformation':hit[0]===0?'Fehlwurf prüfen':'';
   const shotId=crypto.randomUUID();
-  const shownOdds=odds.length?odds.slice(0,3).map(({label,share})=>({label,share})):[];
+  const shownOdds=!deepReview&&odds.length?odds.slice(0,3).map(({label,share})=>({label,share})):[];
   const evidence=event?{bin:event.bin,near:wireDistance(...measuredPoint)<4,
-    partial:Boolean(shape.partial),length:Math.round(shape.length),width:Math.round(shape.frontWidth),
+    partial:hidden,length:Math.round(shape.length),width:Math.round(shape.frontWidth),
     scatter:Math.round(scatter*10)/10}:undefined;
   let patch;
   if(!hub.testing&&hub.learning&&window.FrogAdaptive){
@@ -1253,8 +1481,8 @@ async function processObservation(image,w,h,epoch) {
     const scale=Math.hypot(across[0]-measuredPoint[0],across[1]-measuredPoint[1]);
     patch=window.FrogAdaptive.capture(reference,image,w,h,stable,points,scale);
   }
-  hub.hit(id,{shotId,evidence,patch,turn:shotTurn,start:onset,label,point:scoredPoint,position:scoredPoint,error:margin,
-    partial:Boolean(shape.partial),confirmation,odds:shownOdds,review,modelLabel});
+  hub.hit(id,{shotId,evidence,patch,cloud,turn:shotTurn,start:onset,label,point:scoredPoint,position:scoredPoint,error:margin,
+    partial:hidden,confirmation,odds:shownOdds,review,modelLabel});
   tracked.push({...sampleDart(shape,image,boardPoint,reference),shotId});
   fallHistory=[];loss=null;
   motionWindow=0;
@@ -1347,8 +1575,20 @@ function frame(presented=false){
       try{
         points=preferences.points.map(([x,y])=>[x*w/preferences.w,y*h/preferences.h]);
         fit=fitBoard(anchors.map(anchor=>anchor.board),points);
+        autoRms=Number.isFinite(preferences.autoRms)?Math.max(0,Math.min(3,preferences.autoRms)):0;
         if(installCalibration()){
-          geometry=(preferences.w===w&&preferences.h===h)?preferences.geometry||null:null;
+          const stored=preferences.geometry;
+          geometry=(preferences.w===w&&preferences.h===h&&Array.isArray(stored)&&stored.length===9&&
+            stored.every(row=>Array.isArray(row)&&row.length<=98&&row.every(Number.isFinite)))?stored:null;
+          if(geometry){
+            pixels.drawImage(video,0,0,w,h);
+            if(!geometryMatches(pixels.getImageData(0,0,w,h).data)){
+              resetVision();loadedCalibration=true;
+              detectStatus('Kameraposition prüfen · neu kalibrieren','setup');
+              status('Die gespeicherte Schablone passt nicht zum Livebild. Scheibe freihalten und neu vermessen.');
+              return;
+            }
+          }
           byId('direction').value=preferences.direction||'0,-1';
           sensitivity.value=preferences.sensitivity||'normal';
           beginReference();
@@ -1462,6 +1702,7 @@ if(phone){
         return [x*raw.width/m.w,y*raw.height/m.h];
       });
       fit=fitBoard(anchors.map(a=>a.board),points);
+      autoRms=Number.isFinite(m.autoRms)?Math.max(0,Math.min(3,m.autoRms)):0;
       if(Math.max(...fit.residuals)>5||!installCalibration())throw Error('Markierungen prüfen.');
       options(m);loadedCalibration=true;stalled=false;lastFresh=performance.now();lastRecovery=0;beginReference();
     },

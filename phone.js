@@ -27,7 +27,7 @@ window.FrogPhone=(()=>{
      return send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
    }
    function closeRun(){
-     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 17.1';
+     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 23.0';
    }
    const hub={
      get videoTipModel(){return window.FrogVideoModel?.validModel(ctx.videoTipModel)?ctx.videoTipModel:null;},
@@ -35,7 +35,7 @@ window.FrogPhone=(()=>{
      get watchClear(){return !!(ctx.watchClear??ctx.locked);},get hold(){return !!ctx.hold;},
      locked:()=>!!ctx.locked,turn:()=>ctx.turn,
      hit(_,hit){
-       post('hit',{patch:ctx.learning?hit.patch:undefined,evidence:hit.evidence,shotId:hit.shotId,point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
+       post('hit',{cloud:hit.cloud,patch:ctx.learning?hit.patch:undefined,evidence:hit.evidence,shotId:hit.shotId,point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
          confirmation:hit.confirmation,odds:hit.odds,
          elapsed:Math.max(0,now()-hit.start)});
      },
@@ -188,7 +188,7 @@ window.FrogPhone=(()=>{
      const evidence=ev&&[0,1,2].includes(ev.bin)&&[ev.length,ev.width,ev.scatter].every(Number.isFinite)?
        {bin:ev.bin,near:!!ev.near,partial:!!ev.partial,length:ev.length,width:ev.width,scatter:ev.scatter}:undefined;
      const patch=hub.learning&&window.FrogAdaptive?.valid(m.patch)?{pose:m.patch.pose,image:m.patch.image}:undefined;
-     hub.hit(id,{turn:m.turn,evidence,patch,shotId:validShotId(m.shotId)?m.shotId:undefined,
+     hub.hit(id,{turn:m.turn,evidence,patch,cloud:window.FrogPrecision?.clean(m.cloud),shotId:validShotId(m.shotId)?m.shotId:undefined,
        start:now()-Math.min(4000,Math.max(0,m.elapsed)),point:m.point,position:m.point,
        label,error:Math.max(1,Math.min(20,m.error)),partial:m.partial===true,
        confirmation:m.confirmation===true,odds,modelLabel:validField(m.modelLabel)?m.modelLabel:undefined,

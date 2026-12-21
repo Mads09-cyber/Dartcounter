@@ -280,7 +280,7 @@ body[data-view=home] .topbar .route-tools{display:none}
 #cricket-marks th{font:700 clamp(12px,2.1vh,18px) Space}
 #learn-info{display:block;color:var(--muted);margin-top:8px}
 .live:has(:is(#pending-dart,#knockout,#missing-visit):not([hidden])){overflow:auto}
-.live:has(:is(#pending-dart,#knockout,#missing-visit):not([hidden])) .stage{display:none}
+.live:has(#pending-dart:not([hidden]) #pending-detail:not([hidden]),#knockout:not([hidden]),#missing-visit:not([hidden])) .stage{display:none}
 #pending-estimate{color:var(--muted);line-height:1.45}
 #pending-options button:first-child{border:1px solid var(--lime)}
 #game-status{font-size:clamp(15px,2.4vh,24px)}
@@ -411,3 +411,17 @@ body.at-start{overflow:hidden}
 .home-view .shortcut{font-size:16px;min-height:64px}
 .home-view .match-hero{padding:18px;min-height:240px}
 }
+
+/* Camera calibration only */
+.camera-view .cal-live:is([data-mode="busy"],[data-mode="preview"])>:is(label,select,canvas,.actions){display:none}
+.camera-view[data-step="2"] .cal-live [id$="auto-review"] label{font-size:14px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cal-live [id$="auto-review"] select{width:auto;min-width:110px}
+.cal-live [id$="calibration-count"]{font-variant-numeric:tabular-nums;color:var(--muted)}
+.camera-view .cal-live>button{margin:0;min-height:44px}
+.camera-view[data-step="2"] .camera-guide>section.actions:not(:has([id$=calibrate][hidden])){flex-wrap:wrap}
+.camera-view[data-step="2"] .camera-guide>section.actions button{flex:1 1 190px}
+
+#pending-dart:has(#pending-detail[hidden]){display:flex;align-items:center;gap:8px;justify-content:space-between;padding:8px 12px}
+#pending-dart:has(#pending-detail[hidden]) #pending-title{margin:0;font-size:14px;line-height:1.35}
+#pending-open{flex-shrink:0;min-height:44px;font-size:14px;padding:8px 12px}
+.clean .live:has(#pending-dart:not([hidden])){max-height:calc(100dvh - 144px);overflow:auto}

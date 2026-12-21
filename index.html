@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0A0C0D">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=20.0">
+<link rel="stylesheet" href="style.css?v=23.0">
 <style>
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
@@ -87,6 +87,8 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
   </div>
   <section id="pending-dart" class="panel" aria-labelledby="pending-title" hidden>
     <h3 id="pending-title" role="status">Neuer Dart erkannt · Feld unklar</h3>
+    <button type="button" id="pending-open" hidden>Jetzt prüfen</button>
+    <div id="pending-detail">
     <small id="pending-estimate">Geschätzte Feldwahrscheinlichkeiten</small>
     <div id="pending-options" class="actions"></div>
     <form id="pending-form">
@@ -97,7 +99,7 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
         <button id="discard-pending" type="button">Kein Wurf</button>
       </div>
     </form>
-    <small id="pending-feedback" role="status"></small>
+    <small id="pending-feedback" role="status"></small></div>
   </section>
   <section id="knockout" class="panel" aria-labelledby="knockout-title" hidden>
     <h3 id="knockout-title" role="status">Ist ein Dart herausgefallen?</h3>
@@ -208,7 +210,7 @@ Spieler 2</textarea></label>
   <div class="actions"><a href="admin.html" target="_blank" rel="noopener" class="button">Adminbereich ↗</a><button type="button" id="usage-choice" hidden></button></div><section class="panel motion-panel"><h2>Anzeige und Erkennung</h2>
   <label class="toggle"><input id="learn" type="checkbox"> Bestätigte Kamerakorrekturen lokal sammeln</label>
   <label class="toggle"><input id="personal" type="checkbox"> Persönliche Feldvorschläge lernen</label>
-  <p class="muted">Die Kamera sendet beim Wurf zwei kleine Bildausschnitte über die bestehende Verbindung. Bestätigte Beispiele bleiben auf dem Anzeigegerät und sind im Export enthalten.</p>
+  <p class="muted">Bei aktivierten persönlichen Vorschlägen sendet jede Kamera pro Wurf zwei 16 × 16 Pixel große Ausschnitte. Nur bestätigte oder korrigierte Beispiele werden lokal gespeichert und exportiert. Vorschläge müssen sich an getrennten Aufnahmen bewähren.</p>
   <p id="personal-info" role="status" hidden></p>
   <div class="actions"><button id="learn-export">Beispiele exportieren</button><button id="learn-delete">Lernen zurücksetzen</button></div>
   <small id="learn-info" role="status"></small><label class="toggle"><input id="motion" type="checkbox" checked> Treffer- und Matchanimationen</label><p class="muted">Die Einstellung für reduzierte Bewegung deines Geräts wird berücksichtigt.</p></section>
@@ -354,11 +356,14 @@ Gast</textarea></label>
       <button id="nudge-right" aria-label="Drahtpunkt einen Bildpixel nach rechts">→</button>
     </div>
     <p id="calibration-count"></p>
+    <div id="auto-review" hidden><label>Spitze im Bild <select id="auto-direction"><option value="0,-1">oben</option><option value="0,1">unten</option><option value="-1,0">links</option><option value="1,0">rechts</option></select></label></div>
+    <button type="button" id="edit-board" hidden>Feinjustieren</button>
+    <button type="button" id="retry-board" hidden>Neu vermessen</button>
     <button id="save-calibration" class="primary" disabled>Speichern &amp; testen</button>
   </div>
-</section><section class="camera-guide panel"><h2>Scheibe einrichten</h2><ol class="setup-steps"><li>Kamera fest ausrichten. Die ganze Scheibe muss sichtbar sein.</li><li>Vier Kreuzungen am Doppelring, vier am Triplering und die Bull-Mitte markieren.</li><li>Alle Darts entfernen. Nach dem Speichern startet der Test automatisch.</li></ol>  <p id="status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
+</section><section class="camera-guide panel"><h2>Scheibe einrichten</h2><ol class="setup-steps"><li>Kamera fest ausrichten. Die ganze Scheibe muss sichtbar sein.</li><li>Automatisch vermessen und die Lage der 20 prüfen.</li><li>Alle Darts entfernen. Nach dem Speichern startet der Test automatisch.</li></ol>  <p id="status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
   <section class="actions">
-    <button id="calibrate">Scheibe kalibrieren</button><button type="button" id="arm">Referenz erneuern</button>
+    <button type="button" class="primary" id="auto-calibrate">Automatisch kalibrieren</button><button type="button" id="calibrate">Manuell markieren</button><button type="button" id="arm">Referenz erneuern</button>
     <label>Spitze im Bild <select id="direction"><option value="0,-1">oben</option><option value="0,1">unten</option><option value="-1,0">links</option><option value="1,0">rechts</option></select></label>
   </section>
 </section></div><div id="b-camera-panel"><section class="camera-source panel"><h2>Kamera B</h2><p id="b-slot-caption" class="muted" role="status">Kamera getrennt</p>
@@ -386,11 +391,14 @@ Gast</textarea></label>
       <button id="b-nudge-right" aria-label="Drahtpunkt einen Bildpixel nach rechts">→</button>
     </div>
     <p id="b-calibration-count"></p>
+    <div id="b-auto-review" hidden><label>Spitze im Bild <select id="b-auto-direction"><option value="0,-1">oben</option><option value="0,1">unten</option><option value="-1,0">links</option><option value="1,0">rechts</option></select></label></div>
+    <button type="button" id="b-edit-board" hidden>Feinjustieren</button>
+    <button type="button" id="b-retry-board" hidden>Neu vermessen</button>
     <button id="b-save-calibration" class="primary" disabled>Speichern &amp; testen</button>
   </div>
-</section><section class="camera-guide panel"><h2>Scheibe einrichten</h2><ol class="setup-steps"><li>Kamera fest ausrichten. Die ganze Scheibe muss sichtbar sein.</li><li>Vier Kreuzungen am Doppelring, vier am Triplering und die Bull-Mitte markieren.</li><li>Alle Darts entfernen. Nach dem Speichern startet der Test automatisch.</li></ol>  <p id="b-status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
+</section><section class="camera-guide panel"><h2>Scheibe einrichten</h2><ol class="setup-steps"><li>Kamera fest ausrichten. Die ganze Scheibe muss sichtbar sein.</li><li>Automatisch vermessen und die Lage der 20 prüfen.</li><li>Alle Darts entfernen. Nach dem Speichern startet der Test automatisch.</li></ol>  <p id="b-status" role="status">Starte eine Kamera, um die Scheibe einzurichten.</p>
   <section class="actions">
-    <button id="b-calibrate">Scheibe kalibrieren</button><button type="button" id="b-arm">Referenz erneuern</button>
+    <button type="button" class="primary" id="b-auto-calibrate">Automatisch kalibrieren</button><button type="button" id="b-calibrate">Manuell markieren</button><button type="button" id="b-arm">Referenz erneuern</button>
     <label>Spitze im Bild <select id="b-direction"><option value="0,-1">oben</option><option value="0,1">unten</option><option value="-1,0">links</option><option value="1,0">rechts</option></select></label>
   </section>
 </section></div></div>
@@ -413,7 +421,7 @@ Gast</textarea></label>
   <p class="muted" id="capture-size">Vor dem Kalibrieren auswählen. Bei stockendem Bild HD testen.</p>
   <div class="actions"><button id="sender-start">Kamera starten</button><button id="sender-forget">Kopplung auf diesem Handy vergessen</button></div>
   <p id="sender-state" role="status"></p>
-  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 17.1</p>
+  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 23.0</p>
   <video id="sender-preview" playsinline muted></video>
 </section>
 <script type="application/x-frog" data-app="vision.js?v=18.1"></script>
@@ -426,18 +434,19 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="training-board.js?v=18.1"></script>
 <script type="application/x-frog" data-app="registration.js?v=18.1"></script>
 <script type="application/x-frog" data-app="event-model.js?v=18.1"></script>
-<script type="application/x-frog" data-app="adaptive.js?v=18.1"></script>
-<script type="application/x-frog" data-app="score.js?v=18.1"></script>
-<script type="application/x-frog" data-app="fusion.js?v=18.1"></script>
-<script type="application/x-frog" data-app="duo.js?v=18.1"></script>
-<script type="application/x-frog" data-app="phone.js?v=21.0"></script>
-<script type="application/x-frog" data-app="camera.js?v=21.0"></script>
+<script type="application/x-frog" data-app="adaptive.js?v=23.0"></script>
+<script type="application/x-frog" data-app="score.js?v=23.0"></script>
+<script type="application/x-frog" data-app="precision.js?v=23.0"></script>
+<script type="application/x-frog" data-app="fusion.js?v=23.0"></script>
+<script type="application/x-frog" data-app="duo.js?v=23.0"></script>
+<script type="application/x-frog" data-app="phone.js?v=23.0"></script>
+<script type="application/x-frog" data-app="camera.js?v=23.0"></script>
 <script type="application/x-frog" data-app="pairing.js?v=18.1"></script>
 <script type="application/x-frog" data-app="stats-data.js?v=18.1"></script>
 <script type="application/x-frog" data-app="stats-ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=18.1"></script>
-<script type="application/x-frog" data-app="design.js?v=18.1"></script>
-<script type="application/x-frog" data-app="match-tools.js?v=20.2"></script>
+<script type="application/x-frog" data-app="design.js?v=23.0"></script>
+<script type="application/x-frog" data-app="match-tools.js?v=23.0"></script>
 <script type="application/x-frog" data-app="video-lab.js?v=21.0"></script>
 <dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
 <p>Für die Nutzungsstatistik senden wir Aufrufe, Spielstarts, Matchsiege und die Anzahl gebuchter Darts nach Eingabeart an Supabase. Eine zufällige Kennung pro Aufruf meldet aktive Sitzungen. Dabei fallen technische Verbindungsdaten wie die IP-Adresse an.</p>

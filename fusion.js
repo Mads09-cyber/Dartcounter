@@ -1,5 +1,5 @@
 (function(root){
-  function fusion({commit,turn,onRefine,wait=460,late=2200}){
+  function fusion({commit,turn,onRefine,resolve,wait=460,late=2200}){
     let pending=[],recent=[],active=new Set(),epoch=turn(),lagB=0;
     const distance=(a,b)=>Math.hypot(a.point[0]-b.point[0],a.point[1]-b.point[1]);
     function reset(){
@@ -13,17 +13,21 @@
       if(hit.turn!==epoch || !active.has(hit.camera))return;
       hit={...hit,rawStart:hit.start,start:hit.start-(hit.camera==='B'?lagB:0),at:now};
       recent=recent.filter(item=>now-item.at<late);
+      // Exact retransmits must never consume the next throw, even from the same camera.
+      if(hit.shotId&&(pending.some(x=>x.camera===hit.camera&&x.shotId===hit.shotId)||
+        recent.some(item=>item.ids.some(([cam,id])=>cam===hit.camera&&id===hit.shotId))))return;
       const duplicate=recent.find(item=>{
         if(item.turn!==hit.turn||item.cameras.has(hit.camera))return false;
         const timeGap=Math.abs(item.start-hit.start);
         const separation=distance(item,hit);
         // A delayed report of the same impact can differ by one field in the other view.
-        return (timeGap<=350&&separation<=Math.max(14,item.error+hit.error))||
+        return timeGap<=100||(timeGap<=350&&separation<=Math.max(14,item.error+hit.error))||
           (timeGap<=180&&separation<=28);
       });
       if(duplicate){
         duplicate.cameras.add(hit.camera);
-        onRefine?.(duplicate.observation,hit);
+        duplicate.ids.push([hit.camera,hit.shotId]);
+        onRefine?.(duplicate.observation,hit,resolve?.(duplicate.observation,hit));
         return;
       }
       if(recent.some(item=>!item.cameras.has(hit.camera)&&
@@ -54,11 +58,12 @@
         const bothUncertain=Boolean(partner?.confirmation)===Boolean(first.confirmation);
         const usePartner=partner&&(sameVisibility?
           (bothUncertain?partner.error<first.error:!partner.confirmation):!partner.partial);
-        const best=usePartner?partner:first;
-        const reason=conflict?'Kameras weichen ab':readings.find(hit=>hit.review)?.review;
+        const resolved=resolve?.(first,partner);
+        const best=resolved||(usePartner?partner:first);
+        const reason=resolved?resolved.review:conflict?'Kameras weichen ab':readings.find(hit=>hit.review)?.review;
         const source='Kamera '+[...cameras].sort().join('+');
         if(commit(best.label,source,best.position,{readings,picked:best,reason,turn:epoch})){
-          recent.push({...best,observation:best,at:now,cameras});
+          recent.push({...best,observation:best,at:now,cameras,ids:readings.map(x=>[x.camera,x.shotId])});
         }
       }
     }
