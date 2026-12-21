@@ -8,31 +8,39 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
   const board=window.Scoreboard;
   const turn=()=>generation+':'+DartGame.key(board.game);
   const now=()=>performance.now();
-  const fusion=DartFusion({turn,onRefine(original,reading){
+  const fusion=DartFusion({turn,resolve:window.FrogPrecision?.resolve,onRefine(original,reading,resolved){
+    if(resolved?.confirmation)return;
     const item=unbooked.find(shot=>shot.observation===original);
-    if(!item||!item.confirmation||reading.partial||reading.confirmation)return;
+    if(!item||!item.confirmation||!resolved&&(reading.partial||reading.confirmation))return;
+    const picked=resolved||reading;
     const source='Kamera '+[original.camera,reading.camera].sort().join('+');
     const readings=[...item.meta.readings,{camera:reading.camera,evidence:reading.evidence,shotId:reading.shotId,label:reading.label,
       position:reading.position,error:reading.error}];
-    Object.assign(item,{label:reading.label,position:reading.position,source,confirmation:false,
-      meta:{...item.meta,readings,reason:reading.review||'',modelLabel:undefined}});
+    Object.assign(item,{label:picked.label,position:picked.position,source,confirmation:false,
+      meta:{...item.meta,readings,reason:picked.review||'',odds:picked.odds,certainty:picked.certainty,modelLabel:undefined}});
     drainShots();
   },commit(label,source,position,detail){
     if(testing){
       const detailText=detail.readings.map(r=>r.camera+' · '+r.label+
         (r.confirmation?'?':'')+
         (r.modelLabel?' · KI '+r.modelLabel:'')).join(' / ');
-      window.dispatchEvent(new CustomEvent('camera-trial',{detail:detailText+(detail.reason?' · '+detail.reason:'')}));
+      window.dispatchEvent(new CustomEvent('camera-trial',{detail:detailText+(Number.isFinite(detail.picked?.certainty)?' → '+label+' · Modellgewicht '+Math.round(detail.picked.certainty*100)+' %':'')+(detail.reason?' · '+detail.reason:'')}));
       return true;
     }
     if(board.botTurn||board.locked()||board.missingDarts||board.game.hits.length+unbooked.length>=3)return false;
     const readings=detail.readings.map(({camera,shotId,label,position,error,evidence})=>({camera,shotId,label,position,error,evidence}));
-    const personal=detail.readings.length===1?detail.picked?.personal:undefined;
+    const personal=detail.readings.length===1?detail.picked?.personal:
+      detail.readings.every(r=>r.personal&&r.personal===detail.readings[0].personal)?detail.readings[0].personal:undefined;
     const modelLabel=personal||detail.readings.find(r=>r.label===label&&r.modelLabel)?.modelLabel;
     const suggestion=modelLabel&&modelLabel!==label?(personal?'Persönlicher Vorschlag ':'KI-Vorschlag ')+modelLabel:'';
     const reason=[detail.reason,suggestion].filter(Boolean).join(' · ');
     const meta={origin:'camera',readings,reason,decision:'automatic',modelLabel:suggestion?modelLabel:undefined};
-    const conflict=detail.readings.length===2&&detail.readings.every(r=>!r.partial)
+    const weighted=Number.isFinite(detail.picked?.certainty);
+    if(weighted){
+      meta.odds=detail.picked.odds;meta.certainty=detail.picked.certainty;
+      meta.combined=!!detail.picked.joint;
+    }
+    const conflict=!weighted&&detail.readings.length===2&&detail.readings.every(r=>!r.partial)
       &&detail.readings[0].label!==detail.readings[1].label;
     const confirmation=Boolean(detail.picked?.confirmation)||conflict;
     let odds=detail.picked?.odds||[];
@@ -141,7 +149,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       return 'ready';
     },
     get pending(){return !canResolveKnockout()&&unbooked[0]?.confirmation?
-      {personal:unbooked[0].meta.readings.length===1&&window.DartLearning?.enabled?unbooked[0].observation?.personal:null,label:unbooked[0].label,evidence:unbooked[0].observation?.evidence,odds:unbooked[0].odds,count:board.game.hits.length+unbooked.length}:null},
+      {removed:[...clears.values()].some(r=>r.removed),personal:unbooked[0].meta.readings.length===1&&window.DartLearning?.enabled?unbooked[0].observation?.personal:null,label:unbooked[0].label,certainty:unbooked[0].meta.certainty,evidence:unbooked[0].observation?.evidence,odds:unbooked[0].odds,count:board.game.hits.length+unbooked.length}:null},
     get knockPending(){return knockout?{count:knockout.shotIds.length}:null},
     resolveKnockout,
     resolve(value){
@@ -178,6 +186,10 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       clears.delete(id);
       update();
       const reading={...hit,camera:id};
+      if(window.FrogPrecision?.valid(reading.cloud)){
+        const options=window.FrogPrecision.distribution(reading.cloud);
+        reading.odds=options.slice(0,3).map(({label,share})=>({label,share}));
+      }
       if(!testing)window.DartLearning?.prepare(reading);
       fusion.submit(reading,now());
     },
@@ -206,7 +218,9 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     occupied(id){clears.delete(id);},
     clear(id,removed=false,observedTurn=turn()){
       if(observedTurn!==turn())return;
+      const firstRemoval=removed&&!clears.get(id)?.removed;
       clears.set(id,{turn:observedTurn,removed:removed||removedByHand.has(id)});
+      if(firstRemoval&&unbooked.length)board.refreshPending();
       update();advance();
     }
   };

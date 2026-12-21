@@ -68,8 +68,8 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
       }
       model=FrogAdaptive.fit(samples());
       const status=model.active?'Persönliche Vorschläge aktiv':'Standardmodell aktiv';
-      progress.textContent=status+' · '+model.count+' Bildpaare · '+(model.ready?
-        'Prüfgruppe mit '+model.test+' Würfen. Persönlich richtig '+model.correct+', Standard '+model.baseline+'.':
+      progress.textContent=status+' · '+model.throws+' Würfe, '+model.count+' Bildpaare · '+(model.ready?
+        'Prüfgruppe mit '+model.test+' Ansichten. Persönlich richtig '+model.correct+', Standard '+model.baseline+'.':
         'Mindestens 8 Lernwürfe und 4 Prüfwürfe aus mehreren Aufnahmen nötig.');
     }
     scheduled=setTimeout(train,600);
@@ -90,12 +90,12 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     const existing=rows.find(row=>row.id===action.id);
     const example={id:action.id,at:action.at,field:action.label,readings:detection.readings};
     const original=Scoreboard.actions.find(a=>a.key===action.key&&a.type==='hit');
-    const query=enabled()&&detection.readings.map(r=>recent.get(r.shotId)).find(Boolean);
-    if(query&&original)Object.assign(example,query,{visit:original.id});
+    const views=enabled()?detection.readings.map(r=>recent.get(r.shotId)).filter(Boolean):[];
+    if(views.length&&original)Object.assign(example,{views,visit:original.id});
     const updated=rows.slice();
     if(existing)updated[rows.indexOf(existing)]={...existing,...example};
     else updated.push(example);
-    if(save(storage,updated.slice(-500)))schedule();
+    if(save(storage,updated.slice(-500))){model=null;schedule();}
   }
   function prepare(reading){
     const patch=reading.patch;
@@ -103,7 +103,8 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     if(!enabled()||!FrogAdaptive.valid(patch)||!reading.shotId||!reading.position)return;
     const choices=[...new Set([reading.label,...(reading.odds||[]).map(option=>option.label)])];
     const query={patch,camera:reading.camera,position:reading.position,partial:!!reading.partial,
-      base:reading.label,choices};
+      base:reading.label,choices,cover:reading.cloud?.cover,near:!!reading.evidence?.near,
+      odds:reading.odds?.slice(0,3).map(({label,share})=>({label,share}))};
     recent.set(reading.shotId,query);
     if(recent.size>100)recent.delete(recent.keys().next().value);
     const suggestion=model?.predict(query);
@@ -123,7 +124,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
       changed=true;
       if(['confirmed','corrected'].includes(restored?.detection?.decision))updated.push({...row,field:restored.label});
     }
-    if(changed&&save(storage,updated))schedule();
+    if(changed&&save(storage,updated)){model=null;schedule();}
   });
   byId('learn-delete').onclick=()=>{
     if(confirm('Alle Beispiele löschen und das persönliche Modell zurücksetzen?')&&save(storage,[])){

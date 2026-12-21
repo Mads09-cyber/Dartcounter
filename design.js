@@ -147,21 +147,23 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    expert.append($(prefix+'arm'));
    const cameraGuide=panel.querySelector('.camera-guide');
    const cal=$(prefix+'calibrate');
-   cal.textContent='Live kalibrieren';
-   cal.classList.add('primary');
+   const auto=$(prefix+'auto-calibrate');
    const anchor=$(prefix+'anchor');
    [...anchor.options].forEach((opt,n)=>opt.textContent=n===8?'9 · Bull':(n+1)+' · '+(n<4?'Doppel ':'Triple ')+opt.textContent.split('zwischen ').pop().replace(' und ',' / '));
    const options=$(prefix+'calibration-options');
    const controls=make('div',undefined,'cal-live');
    controls.append($(prefix+'calibration-note'),$(prefix+'calibration-count'),$(prefix+'save-calibration'),$(prefix+'freeze-calibration'));
+   controls.append($(prefix+'edit-board'),$(prefix+'retry-board'));
+   controls.insertBefore($(prefix+'auto-review'),$(prefix+'save-calibration'));
    cameraGuide.prepend(controls);
    const monitor=()=>{
-     controls.hidden=options.hidden;cal.hidden=!options.hidden;
+     controls.hidden=options.hidden;cal.hidden=auto.hidden=!options.hidden;
+     controls.dataset.mode=options.dataset.mode||'manual';
      if(!options.hidden&&options.querySelector('label')){
        controls.prepend($(prefix+'calibration-note'),options.querySelector('label'),$(prefix+'anchor'),$(prefix+'anchor-zoom'),options.querySelector('.actions'));
      }
    };
-   new MutationObserver(monitor).observe(options,{attributes:true,attributeFilter:['hidden']});monitor();
+   new MutationObserver(monitor).observe(options,{attributes:true,attributeFilter:['hidden','data-mode']});monitor();
    const msg=$(prefix+'status'),initial=msg.textContent;
    const update=()=>msg.toggleAttribute('data-initial',msg.textContent===initial);
    new MutationObserver(update).observe(msg,{childList:true});update();

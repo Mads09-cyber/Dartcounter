@@ -56,12 +56,18 @@
     return query.base;
   }
   function fit(samples){
-    const rows=samples.filter(r=>valid(r.patch)&&r.visit&&r.choices?.length&&r.position?.length===2).map(describe);
+    // Both views of one dart stay in the same visit and count as one throw.
+    // The old single-view format remains usable without a migration.
+    const rows=samples.flatMap(row=>Array.isArray(row?.views)?
+      row.views.map(view=>({...view,field:row.field,id:row.id,visit:row.visit})):[row])
+      .filter(r=>r&&valid(r.patch)&&r.visit!=null&&Array.isArray(r.choices)&&r.choices.length&&
+        Array.isArray(r.position)&&r.position.length===2&&r.position.every(Number.isFinite)).map(describe);
     const groups=[...new Set(rows.map(r=>r.visit))];
     const held=new Set(groups.slice(-Math.ceil(groups.length/3)));
     const train=rows.filter(r=>!held.has(r.visit));
     const test=rows.filter(r=>held.has(r.visit));
-    const ready=train.length>=8&&test.length>=4&&held.size>=2;
+    const throws=list=>new Set(list.map(r=>r.id)).size;
+    const ready=throws(train)>=8&&throws(test)>=4&&held.size>=2;
     let baseline=0,correct=0;
     const improved=new Set(), checks=[];
     if(ready)for(const r of test){
@@ -73,8 +79,8 @@
         if(prediction!==r.base)improved.add(r.visit);
       }
     }
-    const active=ready&&correct>baseline&&improved.size>=2;
-    return {count:rows.length,ready,active,baseline,correct,test:test.length,
+    const active=ready&&correct>=baseline+2&&improved.size>=2&&!checks.some(c=>c.gain<0);
+    return {count:rows.length,throws:throws(rows),ready,active,baseline,correct,test:test.length,
       predict(q){
         if(!active||!valid(q.patch))return q.base;
         const query=describe(q);

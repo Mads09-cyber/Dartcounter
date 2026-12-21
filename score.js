@@ -130,7 +130,9 @@ function selectHit(hit){
   if(document.body.dataset.view!=='match')window.dispatchEvent(new CustomEvent('app-route',{detail:'match'}));
   const field=byId('hit');
   field.value=hit.label==='Bull'?'Bull':hit.label;
-  entryStatus(awaitingReview(hit)?autoAction(hit).detection.reason:'');
+  const details=autoAction(hit)?.detection;
+  const estimates=details?.odds?.map(o=>o.label+' '+Math.round(o.share*100)+' %').join(' · ');
+  entryStatus(awaitingReview(hit)?[details.reason,estimates?'Feldgewichte '+estimates:''].filter(Boolean).join(' · '):'');
   renderEntry();
   window.openEntry?.();field.focus();
   field.select();
@@ -151,6 +153,7 @@ function refreshPending(){
   byId('knockout').hidden=!knock||Boolean(pending);
   const panel=byId('pending-dart');
   panel.hidden=!pending;
+  if(!pending&&byId('pending-open')?.dataset)delete byId('pending-open').dataset.manual;
   const unresolved=Boolean(pending||knock||botTurn());
   byId('next').disabled=unresolved||!game.hits.length||(game.winner!==null&&!cameraFinish());
   byId('all-thrown').disabled=unresolved||locked();
@@ -166,7 +169,14 @@ function refreshPending(){
     byId('pending-feedback').textContent='';
     return;
   }
-  byId('pending-title').textContent=pending.count+' von 3 Darts erfasst · Feld unklar';
+  const later=Number.isFinite(pending.certainty)&&pending.count<3&&!pending.removed&&!knock;
+  const detail=byId('pending-detail'),open=byId('pending-open');
+  if(detail&&open){
+    detail.hidden=later&&open.dataset?.manual!=='yes';
+    open.hidden=!detail.hidden;
+    open.onclick=()=>{open.dataset.manual='yes';open.hidden=true;detail.hidden=false;};
+  }
+  byId('pending-title').textContent=pending.count+' von 3 Darts erfasst · '+(later?'Weiterwerfen oder jetzt prüfen':'Feld unklar');
   const options=pending.odds.filter(({share})=>share>=.01);
   if(pending.personal)options.sort((a,b)=>Number(b.label===pending.personal)-Number(a.label===pending.personal));
   const estimate=byId('pending-estimate');
@@ -177,6 +187,7 @@ function refreshPending(){
     const measured=window.DartEventModel.rates(evidence);
     estimate.textContent='Vergleichsdaten · '+measured+(options.length?' · Feldgewichtung unten':'');
   }
+  if(Number.isFinite(pending.certainty))estimate.textContent='Unsicher · geometrische Feldgewichte, keine gemessenen Trefferquoten';
   if(!options.length&&pending.label){
     const button=make('button',pending.label+' übernehmen');
     button.type='button';
