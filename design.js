@@ -21,14 +21,19 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    el.append(h);document.body.append(el);return el
  }
  const more=sheet('Matchoptionen','options'),input=sheet('Manuelle Eingabe','input-sheet'),zoom=sheet('Dartscheibe','zoom');
- const arena=q('.arena'),score=q('.scoreboard'),bar=make('div',undefined,'bar'),right=make('section',undefined,'live'),stage=make('div',undefined,'stage');
- const enlarge=btn('',()=>{zoom.showModal();paint()},'enlarge');enlarge.append(icon('expand'));enlarge.ariaLabel='Scheibe vergrößern';
- const board=make('div',undefined,'face');
- $("training-board-wrap").replaceChildren($("training-board"));
- stage.append($('cricket-marks'),board,$('training-board-wrap'),enlarge);
+ const arena=q('.arena'),score=q('.scoreboard'),bar=make('div',undefined,'bar'),right=make('section',undefined,'live');
+ const openBoard=btn('Scheibe',()=>{zoom.showModal();paint()},'board-open');
+ openBoard.prepend(icon('target'));
+ openBoard.setAttribute('aria-haspopup','dialog');
+ openBoard.setAttribute('aria-controls',zoom.id);
+ zoom.setAttribute('aria-label','Dartscheibe');
+ const board=make('div',undefined,'zoom-board');
+ $('training-board-wrap').replaceChildren($('training-board'));
+ zoom.append($('training-board-wrap'),board);
+ zoom.onclose=()=>{if(!zoom.open)board.replaceChildren()};
  const clearActions=make('div',undefined,'actions review-controls');
- clearActions.append($('all-thrown'),$('manual-clear'));
- right.append(q('.visit'),$('review-status'),$('pending-dart'),$('knockout'),$('missing-visit'),$('previous-review'),stage,$('ball-status'),$('game-status'),clearActions,$('manual-clear-feedback'));
+ clearActions.append(openBoard,$('all-thrown'),$('manual-clear'));
+ right.append(q('.visit'),$('review-status'),$('pending-dart'),$('knockout'),$('missing-visit'),$('previous-review'),$('cricket-marks'),$('ball-status'),$('game-status'),clearActions,$('manual-clear-feedback'));
  const manual=btn('Manuelle Eingabe',()=>window.openEntry()),options=btn('',()=>more.showModal());
  options.ariaLabel='Weitere Optionen';options.append(icon('more'));manual.prepend(icon('pen'));$('undo').prepend(icon('undo'));
  bar.append($('undo'),manual,$('next'),options);
@@ -79,16 +84,14 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  $('cancel-edit').addEventListener('click',()=>input.close());
  input.onclose=()=>{if(input.open)return;$('cancel-edit').click();chooseMultiplier('S')};
  function paint(){
+   openBoard.hidden=config.mode==='cricket';
+   if(openBoard.hidden&&zoom.open)zoom.close();
+   if(!zoom.open)return;
+   // The existing training canvas is updated directly by score.js.
+   board.hidden=!$('training-board-wrap').hidden;
+   if(board.hidden)return;
    const hits=game.hits.map(h=>({...h,position:actions.find(a=>a.id===h.id)?.position}));
-   const targetBoard=config.mode==='segment'||config.mode==='football';
-   board.hidden=targetBoard||config.mode==='cricket';
-   enlarge.hidden=config.mode==='cricket';
-   if(!board.hidden)board.replaceChildren(CrazyStats.live(hits));
-   if(zoom.open){
-    zoom.querySelector('canvas')?.remove();
-    const src=targetBoard?$('training-board'):board.firstChild,c=src.cloneNode();
-    c.getContext('2d').drawImage(src,0,0);zoom.append(c)
-   }
+   board.replaceChildren(CrazyStats.live(hits));
  }
  function summary(){
    const box=$('final');box.replaceChildren();
