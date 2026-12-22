@@ -169,7 +169,19 @@ const alternate=document.createElement('button');alternate.type='button';alterna
 alternate.setAttribute('aria-pressed','false');
 phoneMode.hidden=alternate.hidden=true;
 diagnostics.after(phoneMode,alternate);
-let manualPreview=false,resumeOnConnect=false;
+let manualPreview=false,resumeOnConnect=false,joinAfterVisit=false;
+const visitActive=()=>!phone&&(hub.watchClear||hub.hold||window.Scoreboard.game.hits.length>0);
+function waitForVisit(){
+  joinAfterVisit=true;
+  armRequested=false;
+  resetArm();endSearch();hub.disconnect(id);
+  detectStatus('Kamera '+id+' wartet auf die nächste freie Scheibe','setup');
+}
+function rejoin(){
+  if(!joinAfterVisit||!transform||analysisPaused||marking||!video.srcObject||visitActive())return;
+  joinAfterVisit=false;
+  beginReference();
+}
 alternate.onclick=()=>{
   manualPreview=!manualPreview;alternate.setAttribute('aria-pressed',String(manualPreview));
   alternate.textContent=manualPreview?'Zur Videovorschau':'Ersatzbild vom Handy';
@@ -178,13 +190,19 @@ alternate.onclick=()=>{
 const phoneOptions=()=>({direction:byId('direction').value,sensitivity:sensitivity.value});
 const remote=phone?null:window.FrogPhone.receiver(id,{
   options:phoneOptions,
-  needPreview(){return manualPreview||performance.now()-lastFresh>1250;},
+  needPreview(){
+    const visible=document.body.dataset.view==='camera'&&!byId('camera-panel').hidden;
+    return visible&&(manualPreview||performance.now()-lastFresh>1800);
+  },
   link(on){
     phoneMode.hidden=alternate.hidden=!on;
     if(!on){manualPreview=false;latestJPEG=null;thumb.hidden=true;lastJPEG=-Infinity;alternate.setAttribute('aria-pressed','false');alternate.textContent='Ersatzbild vom Handy';}
     else if(transform&&!marking&&!analysisPaused&&usePhone.checked){
       // Do not change the source in the middle of a visit, or baseline the darts.
-      if(tracked.length||awaitingClear||hub.watchClear||window.Scoreboard.game.hits.length)usePhone.checked=false;
+      if(joinAfterVisit){rejoin();return;}
+      if(tracked.length||awaitingClear||visitActive()){
+        if(!empty)waitForVisit();else usePhone.checked=false;
+      }
       else beginReference();
     }
   },
@@ -205,16 +223,16 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 23.0';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 23.8.4';
   },
   heartbeat(ready,recovered){
     phoneImages++;
     if(ready){
       rearmButton.hidden=false;
-      if(recovered||cameraState.dataset.state==='setup'||cameraState.dataset.state==='error')detectStatus('Erkennung bereit','ready');
+      if(recovered||['setup','error','checking'].includes(cameraState.dataset.state))detectStatus('Erkennung bereit','ready');
       status('Handy-Erkennung aktiv');
     }
-    liveInfo.textContent='Am Handy ausgewertet: '+phoneImages+' Bilder'+(performance.now()-lastJPEG<900?' · Ersatzbild':'');
+    liveInfo.textContent='Handy-Erkennung · '+phoneImages+' Rückmeldungen'+(performance.now()-lastJPEG<900?' · Ersatzbild':'');
   },
   state(text,state){
     if(state==='error')status(text);
@@ -224,18 +242,25 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
   mark(point){lastPoint=point&&inverse?inverse(...point):null;},
   lost(){
     if(!transform||analysisPaused||marking)return;
-    resumeOnConnect=!hub.watchClear;
-    usePhone.checked=false;analysisPaused=true;liveCheck.textContent='Erkennung wieder einschalten';
-    detectStatus('Handy-Erkennung getrennt · Wertung pausiert','error');
-    status('Scheibe leeren und Erkennung wieder einschalten.');
-    if(resumeOnConnect&&deviceKey?.startsWith('paired-')){
+    // A data channel can close while the video is still usable. Only
+    // restart the failed slot if the preview is also unavailable.
+    if(video.srcObject&&performance.now()-lastFresh<2500){
+      usePhone.checked=false;
+      status('Handy-Auswertung unterbrochen · Auswertung auf der Anzeige.');
+      if(visitActive())waitForVisit();else beginReference();
+      return;
+    }
+    resumeOnConnect=true;
+    detectStatus('Kamera '+id+' · Verbindung wird wiederhergestellt','error');
+    if(deviceKey?.startsWith('paired-')&&!reconnectSent){
+      reconnectSent=true;
       window.dispatchEvent(new CustomEvent('camera-stalled',{detail:id}));
     }
   },
   failed(reason){
     usePhone.checked=false;
     detectStatus(reason,'error');status('Handy nicht verfügbar · Erkennung auf diesem Gerät.');
-    if(transform&&!analysisPaused)beginReference();
+    if(transform&&!analysisPaused){if(visitActive())waitForVisit();else beginReference();}
   }
 });
 usePhone.onchange=()=>{
@@ -254,7 +279,7 @@ function updateLiveInfo(now){
     ' · Video '+(video.paused?'pausiert':'aktiv')+' · '+Math.round(video.currentTime)+' s';
 }
 liveCheck.onclick=()=>{
-  resumeOnConnect=false;
+  resumeOnConnect=joinAfterVisit=false;
   remote?.stop();analysisPaused=!analysisPaused;
   analysisEpoch++;disposeWorker();resetArm();hub.disconnect(id);
   candidate=null;motionWindow=0;previous=null;
@@ -363,11 +388,11 @@ function geometryMatches(image){
 function verifyGeometry(image){
   if(!geometryMatches(image)){
     driftFrames++;
-    if(driftFrames===1)detectStatus('Kameraposition wird geprüft','checking');
+    if(driftFrames===3)detectStatus('Kameraposition wird geprüft','checking');
     candidate=null;
-    clearFrames=motionWindow=0;
+    clearFrames=0;endSearch();previous=null;
     clearConfirmed=false;
-    hub.feed(id,false);
+    if(driftFrames>=3)hub.feed(id,false);
     if(driftFrames===8){
       detectStatus('Kamera verschoben oder verdeckt · Wertung pausiert','error');
       status('Scheibe freihalten. Falls die Schablone verrutscht ist, automatisch neu kalibrieren.');
@@ -375,7 +400,7 @@ function verifyGeometry(image){
     return false;
   }
   if(driftFrames>=8)status('Kameraposition wiederhergestellt.');
-  if(driftFrames&&!armPending&&!armedVerify)detectStatus(empty?'Kameraposition geprüft':'Kamera wird vorbereitet …',empty?'ready':'setup');
+  if(driftFrames>=3&&!armPending&&!armedVerify)detectStatus(empty?'Kameraposition geprüft':'Kamera wird vorbereitet …',empty?'ready':'setup');
   driftFrames=0;
   if(verifyFrames){
     verifyFrames--;
@@ -432,7 +457,7 @@ rearmButton.onclick=()=>{
 };
 
 function resetVision() {
-  stopMeasure();automatic=null;autoRms=0;
+  joinAfterVisit=false;stopMeasure();automatic=null;autoRms=0;
   remote?.stop();
   resetArm();armRequested=false;analysisPaused=false;liveCheck.textContent='Nur Livebild testen';
   analysisEpoch++;analysisError=false;disposeWorker();
@@ -468,10 +493,12 @@ async function show(stream,keepCalibration=false,channel=null) {
   liveControls.hidden=false;liveInfo.hidden=false;
   presentedCount=analysedCount=0;liveInfoAt=0;
   resetArm();armRequested=!!(transform&&!empty);
+  joinAfterVisit=!!(keepCalibration&&!empty&&visitActive());
+  if(joinAfterVisit)waitForVisit();
   lastDecoded=null;
   video.srcObject=stream;
   if(channel){
-    if(resumeOnConnect&&!hub.watchClear){
+    if(resumeOnConnect){
       analysisPaused=false;
       liveCheck.textContent='Nur Livebild testen';
     }
@@ -483,10 +510,12 @@ async function show(stream,keepCalibration=false,channel=null) {
     track.addEventListener('unmute',()=>{if(video.srcObject===stream)video.play().catch(()=>{})});
   }
   try{await video.play();}catch(error){
+    if(video.srcObject!==stream)return;
     recoverButton.hidden=false;
     detectStatus('Livebild starten · tippe auf Livebild neu starten','error');
     return;
   }
+  if(video.srcObject!==stream)return;
   status(keepCalibration?'Kamera läuft wieder.':'Kamera verbunden. Kalibriere die Scheibe.');
   if(!keepCalibration&&!transform)detectStatus('Kamera verbunden · Kalibrierung erforderlich','setup');
 }
@@ -970,7 +999,7 @@ function setReference(image, refineCalibration=true){
 }
 function beginReference(){
   if(!transform||marking||analysisPaused)return;
-  remote?.stop();armRequested=false;
+  joinAfterVisit=false;remote?.stop();armRequested=false;
   analysisEpoch++;disposeWorker();analysisError=false;
   hub.disconnect(id);resetArm();hub.feed(id,false);
   empty=reference=previous=null;tracked=[];lastPoint=candidate=null;
@@ -1204,6 +1233,28 @@ function watchForFall(image,threshold,w,turn,broadMotion){
   detectStatus('Dart erfasst · Prüfung nach Aufnahme',hub.hold?'review':'hit');
   return true;
 }
+// An edge moving a pixel (autofocus or compression) can look like a shaft.
+// Require independent contrast along the object, not just the tip or wire.
+function newMaterial(shape,image,base,offset,width,threshold){
+  const limit=Math.max(17,threshold);
+  const component=shape.pixels,stride=Math.max(1,Math.floor(component.length/160));
+  let samples=0,strong=0,min=Infinity,max=-Infinity;
+  for(let n=0;n<component.length;n+=stride){
+    const i=component[n],k=i*4;
+    samples++;
+    const r=image[k]-offset[0],g=image[k+1]-offset[1],b=image[k+2]-offset[2];
+    let best=Infinity;
+    for(const delta of [0,-1,1,-width,width]){
+      const p=4*(i+delta);
+      if(p<0||p>=base.length)continue;
+      best=Math.min(best,Math.max(Math.abs(r-base[p]),Math.abs(g-base[p+1]),Math.abs(b-base[p+2])));
+    }
+    if(best<limit)continue;
+    const d=(i%width)*shape.axis[0]+Math.floor(i/width)*shape.axis[1];
+    min=Math.min(min,d);max=Math.max(max,d);strong++;
+  }
+  return strong>=Math.max(5,samples*.13)&&max-min>=Math.min(9,shape.length*.3);
+}
 // A throw search has a fixed lifetime. Never let a flickering contour keep
 // refreshing the same attempt, or overwrite the last accepted board image.
 let rebound=null;
@@ -1275,7 +1326,7 @@ async function processObservation(image,w,h,epoch) {
   quiet=broadMotion?0:quiet+1;
   movingFrames=quiet===0?movingFrames+1:0;
   if(movingFrames===10)detectStatus('Große Bildänderung · Blick auf die Scheibe freihalten','checking');
-  if(quiet>=2&&(cameraState.textContent.startsWith('Große Bildänderung')||cameraState.textContent.startsWith('Livebild zurück · wird geprüft')))detectStatus('Erkennung bereit','ready');
+  if(quiet>=2&&!awaitingClear&&!rearmRequested&&(cameraState.textContent.startsWith('Große Bildänderung')||cameraState.textContent.startsWith('Livebild zurück · wird geprüft')))detectStatus('Erkennung bereit','ready');
   if(quiet<(robust?3:2)){
     candidate=null;clearFrames=0;clearConfirmed=false;hub.occupied(id);
     return;
@@ -1290,7 +1341,9 @@ async function processObservation(image,w,h,epoch) {
     const takingReference=rearmRequested==='capture';
     const cleared=takingReference?
       !areaInMotion(image,previous,illumination,Math.max(25,threshold+4),.004):
-      clearBoard(image,threshold,w,quiet>=3&&still<motionThreshold&&!rearmRequested);
+      clearBoard(image,threshold,w,quiet>=3&&!rearmRequested&&
+        (still<motionThreshold||(!tracked.length&&awaitingClear&&quiet>=5&&
+         !areaInMotion(image,previous,illumination,Math.max(32,threshold+8),.002))));
     if(cleared){
       if(!clearConfirmed){
         if(!clearFrames++)clearSince=now;
@@ -1378,6 +1431,7 @@ async function processObservation(image,w,h,epoch) {
     return;
   }
   const oldShift=brightnessOffset(reference,empty);
+  let connected=0;
   for(const i of measuredPixels){
     if(!changed[i])continue;
     const now=colorDistance(image,empty,i,emptyShift);
@@ -1386,7 +1440,14 @@ async function processObservation(image,w,h,epoch) {
       changed[i]=0;
       continue;
     }
-    if(before<=Math.max(9,now*.46))novel[i]=1;
+    if(before<=Math.max(9,now*.46)){
+      novel[i]=1;
+      if(connected<6&&(changed[i-1]||changed[i-w]||changed[i-w-1]||changed[i-w+1]))connected++;
+    }
+  }
+  if(!tracked.length&&connected<6){
+    if(!possibleBounce(image,count,floor,frameTime))endSearch();
+    return;
   }
   const direction=byId('direction').value.split(',').map(Number);
   const trackMotion=tracked.map(({point,axis,length,frontWidth,pixels,shaftOnly})=>({point,axis,length,frontWidth,shaftOnly,
@@ -1410,7 +1471,7 @@ async function processObservation(image,w,h,epoch) {
   if(shotTurn!==hub.turn()||!transform||!reference||(!hub.testing&&(turnLocked()||hub.hold)))return;
   workerRetry=0;
   const shape=result.shape;
-  if(!shape){
+  if(!shape||(!shape.partial&&!shape.shaftOnly&&!newMaterial(shape,image,reference,referenceShift,w,threshold))){
     if(possibleBounce(image,count,floor,frameTime))return;
     candidate=null;deepAttempt=null;
     if(still<motionThreshold&&frameTime-onset>=360)endSearch();
@@ -1490,7 +1551,10 @@ async function processObservation(image,w,h,epoch) {
     if(Math.max(dr,dg,db)-Math.min(dr,dg,db)<=12)achromatic++;
     peak=Math.max(peak,Math.abs(dr),Math.abs(dg),Math.abs(db));
   }
-  if(darker>shape.pixels.length*.9&&achromatic>shape.pixels.length*.85&&peak<Math.max(45,threshold*2)){
+  const shadow=darker>shape.pixels.length*.9&&achromatic>shape.pixels.length*.85&&peak<Math.max(48,threshold*2);
+  const noise=weakSignal&&!shape.partial&&!shape.shaftOnly&&
+    (peak<Math.max(52,threshold*2)||shape.length<15||shape.pixels.length<25);
+  if(shadow||noise){
     candidate=null;
     motionWindow=0;
     detectStatus('Erkennung bereit','ready');
@@ -1620,7 +1684,8 @@ function frame(presented=false){
     if(!remote?.running&&!analysisError&&!analysisPaused&&!armPending&&!armedVerify)detectStatus(awaitingClear?'Livebild zurück. Kamera wartet auf freie Scheibe.':
       empty?'Livebild zurück · wird geprüft':'Livebild zurück. Kamera wird vorbereitet.',awaitingClear?'waiting':empty?'checking':'setup');
   }
-  if(armRequested&&transform&&!marking)beginReference();
+  if(joinAfterVisit)rejoin();
+  if(armRequested&&transform&&!marking&&!joinAfterVisit)beginReference();
   const preferJPEG=manualPreview&&performance.now()-lastJPEG<1000;
   if(!preferJPEG&&!thumb.hidden)thumb.hidden=true;
   if(marking){
@@ -1632,8 +1697,10 @@ function frame(presented=false){
   }
   // WebRTC can change resolution mid-game. Keep calibrated coordinates for the same aspect ratio.
   const scale=Math.min(1,1920/Math.max(video.videoWidth,video.videoHeight));
-  const sameAspect=raw.height&&Math.abs(raw.width/raw.height-video.videoWidth/video.videoHeight)<.005;
-  const keepSize=transform&&sameAspect;
+  const sameAspect=raw.height&&Math.abs(raw.width/raw.height-video.videoWidth/video.videoHeight)<.012;
+  // A low-resolution WebRTC preview is independent of the sensor on the phone.
+  // Never discard its calibration because the decoder rescaled a video frame.
+  const keepSize=transform&&(sameAspect||remote?.running);
   const w=keepSize?raw.width:Math.round(video.videoWidth*scale);
   const h=keepSize?raw.height:Math.round(video.videoHeight*scale);
   if(raw.width!==w || raw.height!==h){
@@ -1663,21 +1730,21 @@ function frame(presented=false){
           }
           byId('direction').value=preferences.direction||'0,-1';
           sensitivity.value=preferences.sensitivity||'normal';
-          beginReference();
+          if(visitActive())waitForVisit();else beginReference();
         }
       }catch{}
     }
   }
   const view=document.body.dataset.view;
   const previewOpen=first&&view==='match'&&!byId('arena-camera-panel').hidden;
-  if(!phone&&!preferJPEG&&!document.body.classList.contains('clean')&&(view==='camera'||previewOpen)){
+  if(!phone&&!preferJPEG&&!document.body.classList.contains('clean')&&((view==='camera'&&!byId('camera-panel').hidden)||previewOpen)){
     context.drawImage(video,0,0,w,h);
     drawCalibration();
     drawPoint();
     mirrorMatchPreview();
   }
   const interval=Math.max(motionWindow?78:145,Math.min(240,analysisCost*1.35));
-  if(remote?.running||!transform||analysisPaused||analysisError||analysisBusy||performance.now()-analysisAt<interval)return;
+  if(remote?.running||joinAfterVisit||!transform||analysisPaused||analysisError||analysisBusy||performance.now()-analysisAt<interval)return;
   analysisAt=performance.now();
   const epoch=analysisEpoch;
   analysisBusy=true;
@@ -1690,7 +1757,7 @@ function frame(presented=false){
       if(empty&&stabilize&&!armPending)stabilize(image);
       if(verifyGeometry(image)){
         await observe(image,w,h,epoch);
-        if(epoch===analysisEpoch)hub.feed(id,Boolean(empty&&!armedVerify));
+        if(epoch===analysisEpoch)hub.feed(id,Boolean(empty&&!armedVerify&&!awaitingClear&&!rearmRequested));
       }
       if(epoch===analysisEpoch){previous=image;analysedCount++;updateDiagnostics(performance.now());}
     }catch(error){
@@ -1726,7 +1793,8 @@ setInterval(()=>{
 setInterval(()=>{
   const now=performance.now();
   if(phone&&!phone.running)return;
-  if(remote?.running&&remote.fresh)return;
+  if(joinAfterVisit&&!document.hidden)rejoin();
+  if(remote?.running&&(remote.fresh||remote.linked))return;
   if(remote?.active&&!remote.running&&now-lastJPEG<1200&&!transform)return;
   if(armPending&&now-armRequestedAt>4500&&now-lastFresh<1200){
     const reason='Große Bildänderung · Blick auf die Scheibe freihalten';
@@ -1779,6 +1847,14 @@ if(phone){
       options(m);loadedCalibration=true;stalled=false;lastFresh=performance.now();lastRecovery=0;beginReference();
     },
     options,
+    resume(){
+      // Ignore old candidates and asynchronous worker results across a control gap.
+      analysisEpoch++;disposeWorker();endSearch();
+      previous=null;quiet=0;clearFrames=0;clearConfirmed=false;loss=null;
+      lastFresh=performance.now();stalled=false;reconnectSent=false;
+      if(armPending){samples=[];armRequestedAt=lastFresh;}
+      else if(empty)verifyFrames=2;
+    },
     newMatch,advance(){if(empty){awaitingClear=true;clearFrames=0;clearConfirmed=false;candidate=null;detectStatus('Darts entfernen','waiting');}},
     check(){rearmButton.click();},confirmManualClear
   };
@@ -1794,7 +1870,7 @@ return {
   },
   reconnecting(){
     remote.detach();
-    analysisEpoch++;disposeWorker();
+    analysisEpoch++;disposeWorker();endSearch();
     hub.feed(id,false);
     candidate=previous=null;
     motionWindow=0;

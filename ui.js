@@ -126,20 +126,32 @@ if(readOnly){
   }
   document.querySelectorAll('[data-preset]').forEach(tile=>tile.onclick=()=>preset(tile.dataset.preset));
   const cameraLabels={idle:'Kamera einrichten',setup:'Kalibrierung',ready:'Kamera bereit',hit:'Dart erkannt',
-    review:'Treffer prüfen',waiting:'Darts entfernen',checking:'Trefferprüfung',error:'Verbindung prüfen'};
+    review:'Treffer prüfen',waiting:'Darts entfernen',checking:'Kamera prüft',error:'Verbindung prüfen'};
   function syncStatus(){
     const secondary=byId('b-camera-state');
-    const status=[statusText,secondary].sort((a,b)=>{
+    const both=window.dartCameraCount===2;
+    const states=both?[statusText,secondary]:[statusText];
+    const status=states.sort((a,b)=>{
       const order=['review','error','checking','waiting','hit','ready','setup','idle'];
       return (order.indexOf(a.dataset.state)+10)%10-(order.indexOf(b.dataset.state)+10)%10
     })[0];
     const state=status.dataset.state||'idle';
     chipStatus.dataset.state=state;
-    chipStatus.querySelector('b').textContent=state==='error'&&/unterbrochen|Standbild/.test(status.textContent)?'Verbindung unterbrochen':cameraLabels[state]||cameraLabels.idle;
-    chipStatus.title=status.textContent;
+    const slot=status===secondary?'B':'A';
+    const other=status===secondary?statusText:secondary;
+    const otherReady=both&&['hit','ready'].includes(other.dataset.state);
+    let label=cameraLabels[state]||cameraLabels.idle;
+    if(state==='checking')label=/verbinden/i.test(status.textContent)?'Verbindet …':
+      /position|kalibrier/i.test(status.textContent)?'Kalibrierung':'Scheibenprüfung';
+    if(state==='error')label=/unterbrochen|Standbild|Verbindung|Analysebild/.test(status.textContent)?'Verbindung prüfen':'Kamera prüfen';
+    if(both&&['checking','error'].includes(state))label=slot+' · '+label;
+    if(otherReady&&state==='ready')label='A + B bereit';
+    chipStatus.querySelector('b').textContent=label;
+    chipStatus.title=both?'A · '+statusText.textContent+' / B · '+secondary.textContent:status.textContent;
   }
   new MutationObserver(syncStatus).observe(statusText,{attributes:true,childList:true,subtree:true,characterData:true});
   new MutationObserver(syncStatus).observe(byId('b-camera-state'),{attributes:true,childList:true});
+  window.addEventListener('camera-count',syncStatus);
   syncStatus();
   motion.checked=storageGet(motionKey)!=='off';
   function syncMotion(){

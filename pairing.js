@@ -65,6 +65,20 @@ function sender(){
   let activeQuality=quality.value;
   const preview=byId('sender-preview');
   const sensor=FrogPhone.sender(preview);
+  let wake=null,requesting=false,profile=null;
+  async function keepAwake(){
+    if(!navigator.wakeLock||wake||requesting||!stream||document.hidden)return;
+    requesting=true;
+    try{
+      const lock=await navigator.wakeLock.request('screen');
+      if(!stream||document.hidden){await lock.release();return;}
+      wake=lock;
+      lock.addEventListener('release',()=>{if(wake===lock)wake=null;});
+    }catch{}finally{requesting=false}
+  }
+  function releaseScreen(){const lock=wake;wake=null;lock?.release().catch(()=>{});}
+  window.addEventListener('pagehide',releaseScreen);
+  window.addEventListener('pageshow',keepAwake);
   let monitoredPeer=null, lastEncoded=null, encodedAt=0, lastRestart=0, monitoring=false;
   async function checkSender(){
     if(monitoring||document.hidden||!stream||pc?.connectionState!=='connected')return;
@@ -73,7 +87,12 @@ function sender(){
     const connection=pc, oldStream=stream;
     try{
       const outgoing=connection.getSenders().find(item=>item.track?.kind==='video');
-      if(!outgoing?.getStats)return;
+      if(!outgoing)return;
+      // The sensor works on the full local image. Only the tablet preview
+      // needs to be encoded and sent when on-phone recognition is active.
+      if(profile!==sensor.analysing)await limitSender(outgoing);
+      if(sensor.analysing){lastEncoded=null;return;}
+      if(!outgoing.getStats)return;
       const stats=await outgoing.getStats();
       const encoded=[...stats.values()].filter(r=>r.type==='outbound-rtp'&&(r.kind==='video'||r.mediaType==='video')&&Number.isFinite(r.framesEncoded));
       if(!encoded.length||pc!==connection||stream!==oldStream)return;
@@ -101,9 +120,11 @@ function sender(){
     try{
       const parameters=outgoing.getParameters();
       if(parameters.encodings?.length){
-        parameters.encodings[0].maxBitrate=Number(quality.value)===1080?2400000:Number(quality.value)===720?1200000:750000;
-        parameters.encodings[0].maxFramerate=24;
+        const local=sensor.analysing;
+        parameters.encodings[0].maxBitrate=local?550000:Number(quality.value)===1080?2400000:Number(quality.value)===720?1200000:750000;
+        parameters.encodings[0].maxFramerate=local?10:24;
         await outgoing.setParameters(parameters);
+        profile=local;
       }
     }catch{}
   }
@@ -168,7 +189,7 @@ function sender(){
       }
     }catch(error){if(linked===registration){
       if(error.status===401){
-        registration=null;store(key,null);pc?.close();stream?.getTracks().forEach(track=>track.stop());stream=null;
+        releaseScreen();sensor.stop();registration=null;store(key,null);pc?.close();stream?.getTracks().forEach(track=>track.stop());stream=null;
         report('Kopplung entfernt. Verwende einen neuen Code.');
       }else report('Verbindungsdienst wird erneut kontaktiert.');
     }}finally{busy=false;}
@@ -195,13 +216,13 @@ function sender(){
         }
         previous?.getTracks().forEach(track=>track.stop());
       }
-      preview.srcObject=stream;await preview.play();reportSize();
+      preview.srcObject=stream;await preview.play();reportSize();keepAwake();
       await poll();
     }catch(error){report(error.message);}
     finally{byId('sender-start').disabled=false;}
   };
   byId('sender-forget').onclick=()=>{
-    sensor.stop();registration=null;store(key,null);pc?.close();pc=null;round=null;
+    releaseScreen();sensor.stop();registration=null;store(key,null);pc?.close();pc=null;round=null;
     stream?.getTracks().forEach(track=>track.stop());stream=null;byId('sender-preview').srcObject=null;
     byId('capture-size').textContent='Kamera getrennt';
     report('Kopplung auf diesem Handy entfernt.');
@@ -224,8 +245,9 @@ function display(){
     const old=peers.get(slot);
     if(!old)return;
     peers.delete(slot);
-    old.pc.close();
+    clearTimeout(old.reconnectTimer);
     window.DartCameras[slot].disconnect('paired-'+old.camera.id);
+    old.pc.close();
   }
   const expiredError=error=>error.status===401||/Anzeige nicht angemeldet/i.test(error.message||'');
   function markExpired(){
@@ -347,21 +369,27 @@ function display(){
     const slot=event.detail;
     const link=peers.get(slot);
     if(!link)return;
-    link.pc.close();
     peers.delete(slot);
+    clearTimeout(link.reconnectTimer);
     window.DartCameras[slot].reconnecting();
+    link.pc.close();
     poll();
   });
   async function connect(camera){
     const old=peers.get(camera.slot);
     if(old && old.camera.id===camera.id && old.camera.instance===camera.instance &&
-      (old.pc.connectionState==='connected'||Date.now()-old.since<24000)){
+      (old.pc.connectionState==='connected'||old.pc.connectionState==='disconnected'&&old.reconnectTimer||Date.now()-old.since<24000)){
       if(camera.answer?.round===old.round&&!old.pc.remoteDescription)
         await old.pc.setRemoteDescription({type:'answer',sdp:camera.answer.sdp});
       return;
     }
     if(old&&old.camera.id!==camera.id)drop(camera.slot);
-    else old?.pc.close();
+    else if(old){
+      peers.delete(camera.slot);
+      clearTimeout(old.reconnectTimer);
+      window.DartCameras[camera.slot].reconnecting();
+      old.pc.close();
+    }
     const pc=rtc(), round=crypto.randomUUID();
     const link={pc,round,camera,since:Date.now()};
     peers.set(camera.slot,link);
@@ -373,9 +401,10 @@ function display(){
           if(peers.get(camera.slot)===link&&pc.connectionState==='disconnected'){
             window.dispatchEvent(new CustomEvent('camera-stalled',{detail:camera.slot}));
           }
-        },4000);
+        },8500);
       }
       if(pc.connectionState==='failed'){
+        link.reconnectTimer=null;
         link.since=0;
         tell('Kamera '+camera.slot+' · Netzwerkverbindung fehlgeschlagen. Neuversuch läuft.');
       }

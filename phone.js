@@ -20,6 +20,8 @@ window.FrogPhone=(()=>{
  function sender(preview){
    const note=document.getElementById('phone-analysis');
    let channel=null,run=null,ctx={},lastControl=0,seq=0,engine=null,lastNotice='',sentAt=0;
+   let lastAnalysis=-Infinity,feedAt=-Infinity,feedReady=false,lastWake=-Infinity;
+   const controlled=()=>!!run&&channel?.readyState==='open'&&now()-lastControl<2000;
    let captureBusy=false,lastPreview=-Infinity;
    const mini=document.createElement('canvas'),pen=mini.getContext('2d');
    function post(type,props={}){
@@ -27,11 +29,11 @@ window.FrogPhone=(()=>{
      return send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
    }
    function closeRun(){
-     run=null;engine?.stop();lastNotice='';note.textContent='Handykamera · Version 23.0';
+     run=null;engine?.stop();lastNotice='';lastAnalysis=feedAt=-Infinity;feedReady=false;note.textContent='Handykamera · Version 23.8.4';
    }
    const hub={
      get videoTipModel(){return window.FrogVideoModel?.validModel(ctx.videoTipModel)?ctx.videoTipModel:null;},
-     get learning(){return ctx.learning===true;},get running(){return !!run;},get testing(){return ctx.test;},
+     get learning(){return ctx.learning===true;},get running(){return controlled();},get testing(){return ctx.test;},
      get watchClear(){return !!(ctx.watchClear??ctx.locked);},get hold(){return !!ctx.hold;},
      locked:()=>!!ctx.locked,turn:()=>ctx.turn,
      hit(_,hit){
@@ -45,7 +47,11 @@ window.FrogPhone=(()=>{
      },
      knock(_,event){return post('knock',event);},
      clear(_,removed,turn){post('clear',{removed,turn});},occupied(){post('occupied');},
-     feed(_,ready){post('feed',{ready});},
+     feed(_,ready){
+       lastAnalysis=now();
+       if(ready===feedReady&&lastAnalysis-feedAt<320)return;
+       if(post('feed',{ready})){feedAt=lastAnalysis;feedReady=ready;}
+     },
      disconnect(){post('feed',{ready:false});},
      notice(message,state){
        if(!run)return;
@@ -57,9 +63,9 @@ window.FrogPhone=(()=>{
      },
      // Only requested when the display needs an independent preview.
      sample(){
-       if(!ctx.preview||captureBusy||now()-lastPreview<180||channel?.bufferedAmount>16000||
+       if(!ctx.preview||captureBusy||now()-lastPreview<(run?500:250)||channel?.bufferedAmount>4096||
           !preview.videoWidth||!preview.videoHeight||now()-lastControl>1800)return;
-       const ratio=Math.min(1,576/Math.max(preview.videoWidth,preview.videoHeight));
+       const ratio=Math.min(1,(run?384:576)/Math.max(preview.videoWidth,preview.videoHeight));
        const w=Math.round(preview.videoWidth*ratio),h=Math.round(preview.videoHeight*ratio);
        if(mini.width!==w||mini.height!==h){mini.width=w;mini.height=h;}
        const target=channel,when=ctx.stamp;
@@ -87,9 +93,16 @@ window.FrogPhone=(()=>{
      listen(dc,m=>{
        if(dc!==channel)return;
        if(m.type==='sync'){
+         const paused=run&&!controlled();
          lastControl=now();ctx=m;
-         send(dc,{type:'hello',stamp:m.stamp,w:preview.videoWidth,h:preview.videoHeight});
-         if(run)engine.options(ctx);
+         send(dc,{type:'hello',stamp:m.stamp,w:preview.videoWidth,h:preview.videoHeight,session:run});
+         if(run){
+           engine.options(ctx);
+           if(paused){engine.resume?.();feedAt=-Infinity;}
+           if(preview.paused&&preview.srcObject&&!document.hidden&&now()-lastWake>1500){
+             lastWake=now();preview.play().catch(()=>{});
+           }
+         }
          return;
        }
        if(m.type==='stop'){if(m.run===run)closeRun();return;}
@@ -103,13 +116,19 @@ window.FrogPhone=(()=>{
        if(m.type==='manual-clear')engine.confirmManualClear();
      });
    }
-   setInterval(()=>{if(run&&(now()-lastControl>4500||channel?.readyState!=='open'))closeRun();},900);
-   return {accept,stop(){channel=null;closeRun();}};
+   // During a brief gap keep the calibration and tracked darts, but do
+   // not analyse or submit throws until a fresh control message arrives.
+   setInterval(()=>{if(run&&channel?.readyState==='closed')closeRun();},900);
+   return {accept,stop(){channel=null;closeRun();},
+     get analysing(){return controlled()&&now()-lastAnalysis<2500;}
+   };
  }
  function receiver(id,api){
    const hub=window.DuoDarts;
    let channel=null,run=null,active=false,lastSignal=-Infinity,lastFeed=-Infinity;
    let serial=0,ready=false,dimensions=null,pendingImage=false,error=false;
+   let lastStart=-Infinity,calibration=null;
+   const canArm=()=>!hub.watchClear&&!hub.hold&&!Scoreboard.locked()&&!Scoreboard.game.hits.length;
    const settings=()=>({turn:hub.turn(),locked:Scoreboard.locked(),test:hub.testing,
      watchClear:hub.watchClear,hold:hub.hold,learning:hub.learning,
      videoTipModel:window.FrogVideoLab?.activeModel(id)||null,
@@ -117,6 +136,8 @@ window.FrogPhone=(()=>{
    function sync(){
      if(channel?.readyState!=='open')return;
      const s=settings();
+     // Preview requests and game state have priority over an optional model.
+     if(s.videoTipModel&&JSON.stringify(s).length>60000)s.videoTipModel=null;
      send(channel,{type:'sync',...s});
    }
    function stop(){
@@ -124,7 +145,7 @@ window.FrogPhone=(()=>{
        send(channel,{type:'stop',run});
        hub.disconnect(id);
      }
-     run=null;serial=0;ready=false;error=false;lastFeed=-Infinity;
+     run=null;serial=0;ready=false;error=false;lastFeed=-Infinity;calibration=null;
    }
    function detach(){
      stop();channel=null;active=false;dimensions=null;lastSignal=-Infinity;api.link(false);
@@ -132,8 +153,10 @@ window.FrogPhone=(()=>{
    function start(cal){
      if(!active||channel?.readyState!=='open'||!cal)return false;
      stop();
-     run=crypto.randomUUID();lastFeed=now();
-     if(!send(channel,{type:'start',run,...settings(),...cal})){stop();return false;}
+     run=crypto.randomUUID();lastFeed=lastStart=now();calibration=cal;
+     const request={type:'start',run,...settings(),...cal};
+     if(request.videoTipModel&&JSON.stringify(request).length>60000)request.videoTipModel=null;
+     if(!send(channel,request)){stop();return false;}
      return true;
    }
    function message(m){
@@ -143,6 +166,11 @@ window.FrogPhone=(()=>{
        if(!Number.isInteger(m.w)||!Number.isInteger(m.h)||m.w<=0||m.h<=0||m.w>16384||m.h>16384)return;
        lastSignal=now();dimensions=[m.w,m.h];
        if(!active){active=true;api.link(true);}
+       // A peer can still answer pings after its analysis engine has stopped.
+       // Only re-arm on a free board, and ignore pings sent before start.
+       if(run&&m.session===null&&m.stamp>lastStart&&now()-lastStart>3500&&calibration&&canArm()){
+         start(calibration);
+       }
        return;
      }
      if(m.type==='image'&&!pendingImage&&active&&api.needPreview()&&typeof m.url==='string'&&m.url.startsWith('data:image/jpeg;base64,')){
@@ -167,7 +195,7 @@ window.FrogPhone=(()=>{
      }
      if(m.type==='feed'){
        const wasLost=error;
-       lastFeed=now();ready=m.ready===true;error=false;
+       lastFeed=lastSignal=now();ready=m.ready===true;error=false;
        hub.feed(id,ready);
        api.heartbeat(ready,wasLost);
        return;
@@ -220,11 +248,16 @@ window.FrogPhone=(()=>{
    setInterval(()=>{
      if(!channel)return;
      sync();
-     if(run&&now()-lastFeed>2500&&!error){
+     if(run&&now()-lastFeed>3600&&!error){
        error=true;ready=false;hub.disconnect(id);
        api.state('Kein neues Analysebild vom Handy','error');
      }
-     if(active&&now()-lastSignal>4800){const wasOn=!!run;detach();if(wasOn)api.lost();}
+     // Heartbeat latency is independent of preview decoding. Keep the
+     // existing channel through short stalls, especially on the second phone.
+     if(active&&now()-lastSignal>12000){const wasOn=!!run;detach();if(wasOn)api.lost();}
+     else if(run&&now()-lastFeed>10000&&now()-lastSignal<1800&&calibration&&canArm()){
+       start(calibration);
+     }
    },400);
    window.addEventListener('score-render',e=>{
      if(e.detail!=='start'){queueMicrotask(sync);return;}
@@ -235,7 +268,7 @@ window.FrogPhone=(()=>{
    window.addEventListener('manual-advance',()=>{sync();if(run)send(channel,{type:'advance',run});});
    window.addEventListener('camera-manual-clear',()=>{sync();if(run)send(channel,{type:'manual-clear',run});});
    return {attach,detach,start,stop,sync,check(){if(run)send(channel,{type:'clear-check',run});},
-     get running(){return !!run;},get active(){return active;},get fresh(){return !!run&&now()-lastFeed<1800;}};
+     get running(){return !!run;},get active(){return active;},get fresh(){return !!run&&now()-lastFeed<3600;},get linked(){return active&&now()-lastSignal<12000;}};
  }
  return {label,sender,receiver};
 })();
