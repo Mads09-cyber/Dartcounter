@@ -195,7 +195,7 @@ function renderQueuedVisit(hub){
     if(hits[i])return chip(hits[i],true);
     const q=queued[i-hits.length];
     if(!q)return make('span','–','dart empty');
-    const el=make(q.uncertain?'button':'span',undefined,'dart queued'+(q.uncertain?' needs-review':''));
+    const el=make(q.uncertain?'button':'span',undefined,'dart queued'+(q.uncertain?' needs-review':q.yellow?' auto-yellow':''));
     const label=q.label==='?'?'?':/^\d+$/.test(q.label)&&+q.label>0&&+q.label<=20?'S'+q.label:q.label;
     el.append(make('b',label));
     if(q.uncertain){
@@ -272,12 +272,13 @@ function chip(hit,current=false){
   const review=canEdit&&awaitingReview(hit);
   const defer=!canEdit&&Boolean(autoAction(hit));
   const label=hit.event?hit.label+' · '+hit.event:hit.label;
-  const style=review?'dart needs-review':'dart';
+  const yellow=autoAction(hit)?.detection?.autoYellow&&awaitingReview(hit);
+  const style=yellow?'dart auto-yellow':review?'dart needs-review':'dart';
   if(readOnly)return make('span',label,style);
   const button=make('button',label,style);
   button.replaceChildren(make('b',/^\d+$/.test(hit.label)&&+hit.label>0&&+hit.label<=20?'S'+hit.label:hit.label),make('small',hit.event||DartGame.parseHit(hit.label)?.points||0));
   button.type='button';
-  button.setAttribute('aria-label',hit.label+(review?', bitte prüfen':'')+' · korrigieren');
+  button.setAttribute('aria-label',hit.label+(yellow?', automatisch gebucht':review?', bitte prüfen':'')+' · korrigieren');
   button.title=defer?'Nach der Aufnahme korrigierbar':review?autoAction(hit).detection.reason:(hit.source||'Treffer');
   button.disabled=defer;
   if(!defer)button.onclick=()=>selectHit(hit);

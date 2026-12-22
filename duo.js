@@ -8,23 +8,54 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   let reviewRequested=false,manualCleared=false;
   const count=()=>board.game.hits.length+unbooked.length;
   const reviewReady=()=>unbooked.length>0&&(reviewRequested||count()>=3);
-  const needsReview=(label,picked)=>label==='0'||Boolean(picked?.confirmation)||
-    (Number.isFinite(picked?.certainty)&&picked.certainty<.75);
+  // Compare the same unrounded field shares as the review panel, after camera fusion.
+  function decide(picked,odds,conflict=false){
+    const choices=(Array.isArray(odds)?odds:[]).filter(o=>o&&Number.isFinite(o.share)&&
+      o.share>=0&&o.share<=1&&DartGame.parseHit(o.label)).sort((a,b)=>b.share-a.share);
+    const top=choices[0];
+    const certainty=picked.certainty;
+    const share=top?.share??(!conflict&&Number.isFinite(certainty)&&certainty>=0&&certainty<=1?certainty:null);
+    const wasUncertain=conflict||picked.label==='0'||!!picked.confirmation||
+      (Number.isFinite(certainty)&&certainty<.75);
+    if(share===null)return {label:picked.label,confirmation:wasUncertain};
+    if(share<=.5||choices[1]?.share>.5)return {label:picked.label,confirmation:true};
+    const label=top?DartGame.parseHit(top.label).label:picked.label;
+    const yellow=wasUncertain||label!==picked.label||label==='0'||share<.75||!!picked.review;
+    return {label,confirmation:false,share,yellow};
+  }
+  function mark(meta,decision){
+    if(!decision.yellow)return;
+    meta.autoYellow=true;
+    meta.reason='Automatisch gebucht · '+(decision.share*100).toLocaleString('de-DE',{maximumFractionDigits:2})+' % Feldanteil';
+  }
+  function combinedOdds(readings){
+    const weights=new Map();
+    for(const report of readings){
+      const options=report.odds?.length?report.odds:[{label:report.label,share:1}];
+      for(const {label,share} of options)weights.set(label,(weights.get(label)||0)+share/readings.length);
+    }
+    return [...weights].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([label,share])=>({label,share}));
+  }
   const removedByHand=new Set();
   const resolvedFalls=new Set();
   const board=window.Scoreboard;
   const turn=()=>generation+':'+DartGame.key(board.game);
   const now=()=>performance.now();
   const fusion=window.DartFusion({turn,resolve:window.FrogPrecision?.resolve,onRefine(original,reading,resolved){
-    if(reviewReady()||needsReview((resolved||reading).label,resolved||reading))return;
+    if(reviewRequested||byId('input-sheet')?.open)return;
     const item=unbooked.find(shot=>shot.observation===original);
-    if(!item||!item.confirmation||!resolved&&(reading.partial||reading.confirmation))return;
+    if(!item||!item.confirmation)return;
     const picked=resolved||reading;
+    const conflict=!resolved&&original.label!==reading.label;
+    const odds=conflict?combinedOdds([original,reading]):picked.odds;
+    const decision=decide(picked,odds,conflict);
+    if(decision.confirmation||(!resolved&&reading.partial&&!decision.share))return;
     const source='Kamera '+[original.camera,reading.camera].sort().join('+');
     const readings=[...item.meta.readings,{camera:reading.camera,evidence:reading.evidence,shotId:reading.shotId,label:reading.label,
       position:reading.position,error:reading.error}];
-    Object.assign(item,{label:picked.label,position:picked.position,source,confirmation:false,
-      meta:{...item.meta,readings,reason:picked.review||'',odds:picked.odds,certainty:picked.certainty,modelLabel:undefined}});
+    Object.assign(item,{label:decision.label,position:decision.label===picked.label?picked.position:undefined,source,confirmation:false,
+      meta:{...item.meta,readings,reason:picked.review||'',odds,certainty:picked.certainty,modelLabel:undefined}});
+    item.odds=odds;mark(item.meta,decision);
     drainShots();
   },commit(label,source,position,detail){
     if(testing){
@@ -49,17 +80,15 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     }
     const conflict=!weighted&&detail.readings.length===2&&detail.readings.every(r=>!r.partial)
       &&detail.readings[0].label!==detail.readings[1].label;
-    // Zero from an image is only a proposal, never a silently booked miss.
-    const confirmation=needsReview(label,detail.picked)||conflict;
-    let odds=detail.picked?.odds||[];
-    if(conflict){
-      const weights=new Map();
-      for(const report of detail.readings){
-        const options=report.odds?.length?report.odds:[{label:report.label,share:1}];
-        for(const {label,share} of options)weights.set(label,(weights.get(label)||0)+share/2);
-      }
-      odds=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([label,share])=>({label,share}));
+    const odds=conflict?combinedOdds(detail.readings):detail.picked?.odds||[];
+    const decision=decide(detail.picked,odds,conflict);
+    const confirmation=decision.confirmation;
+    if(label!==decision.label){
+      label=decision.label;
+      position=detail.readings.find(r=>r.label===label)?.position;
     }
+    if(odds.length)meta.odds=odds;
+    mark(meta,decision);
     if(unbooked.length||confirmation){
       unbooked.push({label,source,position,meta,observation:detail.picked,odds,confirmation});
       checkpoint();
@@ -179,7 +208,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     get hold(){return Boolean(board.botTurn)||board.missingDarts||reviewRequested||count()>=3},
     get reviewReady(){return reviewReady();},
     get hasUnresolved(){return unbooked.length>0;},
-    get queued(){return unbooked.map(item=>({label:item.confirmation?'?':item.label,uncertain:!!item.confirmation}));},
+    get queued(){return unbooked.map(item=>({label:item.confirmation?'?':item.label,uncertain:!!item.confirmation,yellow:!!item.meta?.autoYellow}));},
     beginReview,
     get phase(){
       if(testing)return 'test';

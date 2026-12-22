@@ -1501,7 +1501,7 @@ async function processObservation(image,w,h,epoch) {
   motionWindow=0;
   reference=image;lastPoint=shape.shaftOnly?null:inverse(...scoredPoint);candidate=null;
   if((!hub.testing&&turnLocked()))detectStatus('Aufnahme abgeschlossen · Darts entfernen','waiting');
-  else if(confirmation||label==='0')detectStatus('Dart erfasst · Prüfung nach Aufnahme',hub.hold?'review':'hit');
+  else if(confirmation||label==='0')detectStatus('Dart erfasst','hit');
   else detectStatus('Dart erkannt · '+label,'hit');
 }
 
