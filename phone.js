@@ -94,7 +94,7 @@ window.FrogPhone=(()=>{
          try{engine.start(m);}catch(e){post('failed',{text:e.message});closeRun();}
        }
        if(m.run!==run||!run)return;
-       if(m.type==='advance')engine.advance();
+       if(m.type==='advance'){if(m.fresh)engine.newMatch();else engine.advance();}
        if(m.type==='clear-check')engine.check();
        if(m.type==='manual-clear')engine.confirmManualClear();
      });
@@ -155,6 +155,7 @@ window.FrogPhone=(()=>{
      serial=m.seq;
      if(m.type==='failed'){stop();api.failed(String(m.text).slice(0,140));return;}
      if(m.type==='status'){
+       if(m.turn!==hub.turn())return;
        if(typeof m.text!=='string')return;
        const currentStatus=m.text.slice(0,160);
        api.state(currentStatus,['setup','ready','review','checking','error','hit','waiting','idle'].includes(m.state)?m.state:'idle');
@@ -213,7 +214,11 @@ window.FrogPhone=(()=>{
      }
      if(active&&now()-lastSignal>4800){const wasOn=!!run;detach();if(wasOn)api.lost();}
    },400);
-   window.addEventListener('score-render',()=>queueMicrotask(sync));
+   window.addEventListener('score-render',e=>{
+     if(e.detail!=='start'){queueMicrotask(sync);return;}
+     sync();
+     if(run)send(channel,{type:'advance',run,fresh:true});
+   });
    window.addEventListener('camera-test-change',sync);
    window.addEventListener('manual-advance',()=>{sync();if(run)send(channel,{type:'advance',run});});
    window.addEventListener('camera-manual-clear',()=>{sync();if(run)send(channel,{type:'manual-clear',run});});

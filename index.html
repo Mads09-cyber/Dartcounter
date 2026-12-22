@@ -188,7 +188,7 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
   </div>
 </section>
 <section class="view setup-view" data-screen="setup" aria-labelledby="settings-title" hidden>
-  <div class="screen-heading"><h1 id="settings-title">Einstellungen <small style="font-size:14px">v23.6</small></h1></div>
+  <div class="screen-heading"><h1 id="settings-title">Einstellungen <small style="font-size:14px">v23.7</small></h1></div>
 <section id="settings-panel" class="panel"><h2>Match konfigurieren</h2>
   <form id="settings">
     <label>Startpunkte<select id="start"><option>301</option><option selected>501</option><option>701</option></select></label>
@@ -202,7 +202,7 @@ Spieler 2</textarea></label>
     <label>Zusätzlicher Gegner<select id="bot"><option value="0">Kein Bot</option><option value="1">Bot · Einstieg</option><option value="2">Bot · Liga</option><option value="3">Bot · Profi</option></select></label>
     <div><label>Match-Caller<select id="caller"><option value="">Aus</option></select></label><button id="test100" type="button" style="margin-top:8px;width:100%">▶ 100 anhören</button><small id="voice-info" role="status"></small></div>
     <button type="submit" id="restart">Neues Match starten</button>
-    <section id="restart-check" hidden class="panel"><p>Aktuelles Match ersetzen und den Spielstand zurücksetzen?</p><div class="actions"><button type="button" class="primary" id="restart-ok">Ja, neues Match starten</button><button type="button" id="restart-no">Abbrechen</button></div></section>
+    <small>Beim Start wird die laufende Partie ersetzt. Abgeschlossene Matches bleiben im Archiv.</small>
     <p id="settings-status" role="status"></p>
   </form>
 </section>
@@ -316,7 +316,7 @@ Gast</textarea></label>
   </details>
 </section>
 <section class="view camera-view" data-screen="camera" aria-labelledby="camera-title" hidden>
-  <div class="screen-heading"><h1 id="camera-title">Kamera einrichten <small style="font-size:14px">v23.6</small></h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
+  <div class="screen-heading"><h1 id="camera-title">Kamera einrichten <small style="font-size:14px">v23.7</small></h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
 <section id="pairing-panel" class="panel">
   <h2>Kameras koppeln</h2>
   <label>Adresse des Verbindungsdienstes <input id="signal-url" type="url" placeholder="https://dart-signal.example"></label>
@@ -434,16 +434,16 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="registration.js?v=18.1"></script>
 <script type="application/x-frog" data-app="event-model.js?v=18.1"></script>
 <script type="application/x-frog" data-app="adaptive.js?v=23.0"></script>
-<script type="application/x-frog" data-app="score.js?v=23.6"></script>
+<script type="application/x-frog" data-app="score.js?v=23.7"></script>
 <script type="application/x-frog" data-app="precision.js?v=23.3"></script>
 <script type="application/x-frog" data-app="fusion.js?v=23.3"></script>
-<script type="application/x-frog" data-app="duo.js?v=23.6"></script>
-<script type="application/x-frog" data-app="phone.js?v=23.3"></script>
-<script type="application/x-frog" data-app="camera.js?v=23.5"></script>
+<script type="application/x-frog" data-app="duo.js?v=23.7"></script>
+<script type="application/x-frog" data-app="phone.js?v=23.7"></script>
+<script type="application/x-frog" data-app="camera.js?v=23.7"></script>
 <script type="application/x-frog" data-app="pairing.js?v=23.4"></script>
 <script type="application/x-frog" data-app="stats-data.js?v=18.1"></script>
 <script type="application/x-frog" data-app="stats-ui.js?v=18.1"></script>
-<script type="application/x-frog" data-app="ui.js?v=18.1"></script>
+<script type="application/x-frog" data-app="ui.js?v=23.7"></script>
 <script type="application/x-frog" data-app="design.js?v=23.6"></script>
 <script type="application/x-frog" data-app="match-tools.js?v=23.0"></script>
 <script type="application/x-frog" data-app="video-lab.js?v=21.0"></script>

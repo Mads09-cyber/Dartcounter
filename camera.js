@@ -400,6 +400,18 @@ function confirmManualClear(){
 if(!phone)window.addEventListener('camera-manual-clear',()=>{
   if(!remote?.running)confirmManualClear();
 });
+function newMatch(){
+  analysisEpoch++;disposeWorker();deepAttempt=null;
+  lastPoint=null;candidate=null;tracked=[];previous=null;shotTurn=null;
+  clearTurn=null;clearConfirmed=false;removedThisTurn=false;lastClearReport=-Infinity;
+  motionWindow=quiet=movingFrames=clearFrames=0;
+  loss=null;fallHistory=[];recentHand=lastFallFrame=-Infinity;
+  rearmRequested=null;canSetEmptyReference=false;
+  if(!empty||marking)return;
+  reference=empty;awaitingClear=true;
+  if(!remote?.running)detectStatus('Neue Partie · freie Scheibe wird geprüft','checking');
+}
+if(!phone)window.addEventListener('score-render',e=>{if(e.detail==='start')newMatch();});
 window.addEventListener('manual-advance',()=>{
   if(!empty)return;
   awaitingClear=true;
@@ -1708,7 +1720,7 @@ if(phone){
       options(m);loadedCalibration=true;stalled=false;lastFresh=performance.now();lastRecovery=0;beginReference();
     },
     options,
-    advance(){if(empty){awaitingClear=true;clearFrames=0;clearConfirmed=false;candidate=null;detectStatus('Darts entfernen','waiting');}},
+    newMatch,advance(){if(empty){awaitingClear=true;clearFrames=0;clearConfirmed=false;candidate=null;detectStatus('Darts entfernen','waiting');}},
     check(){rearmButton.click();},confirmManualClear
   };
 }

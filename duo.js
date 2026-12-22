@@ -102,8 +102,8 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     unbooked.length=0;
     finished=false;reviewRequested=false;manualCleared=false;
     board.setMissingDarts(false);
-    checkpoint();
     fusion.reset();
+    checkpoint();
   }
   function freshClear(){
     const t=turn(),time=now();
@@ -318,7 +318,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   }catch{}
   window.addEventListener('manual-advance',reset);
   window.addEventListener('score-render',event=>{
-    if(['undo','start'].includes(event.detail))reset();
+    if(event.detail==='undo')reset();
     if(event.detail==='change'&&board.game.winner===null)finished=false;
     if(event.detail==='change'&&board.locked()&&unbooked.length){
       unbooked.length=0;knockout=null;reviewRequested=false;

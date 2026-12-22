@@ -86,7 +86,8 @@ if(readOnly){
     if(target==='match')openedMatch=true;
     if(changed&&write){
       const stack=target==='home'?[]:[...trail(),view].slice(-40);
-      history.pushState({frogTrail:stack},'','#'+target);
+      try{history.pushState({frogTrail:stack},'','#'+target);}
+      catch{location.hash=target;}
     }
     document.querySelectorAll('dialog[open]').forEach(d=>d.close());
     view=target;
