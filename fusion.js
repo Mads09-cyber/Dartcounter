@@ -68,7 +68,11 @@
       }
     }
     function disconnect(camera){
-      pending=pending.filter(hit=>hit.camera!==camera);
+      // A report already admitted to the current turn can be valid even if
+      // its camera reconnects before the fusion window expires. Keep it
+      // briefly, but make an uncorroborated reading require human review.
+      pending=pending.map(hit=>hit.camera===camera?
+        {...hit,confirmation:true,review:'Kameraverbindung unterbrochen · nach Aufnahme prüfen'}:hit);
       lagB=0;
     }
     return {submit,flush,reset,disconnect,setActive:ids=>{active=new Set(ids);},waiting:()=>pending.length>0};
@@ -76,3 +80,4 @@
   if(typeof module!=='undefined')module.exports=fusion;
   else root.DartFusion=fusion;
 })(globalThis);
+

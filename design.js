@@ -26,7 +26,9 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  const board=make('div',undefined,'face');
  $("training-board-wrap").replaceChildren($("training-board"));
  stage.append($('cricket-marks'),board,$('training-board-wrap'),enlarge);
- right.append(q('.visit'),$('review-status'),$('pending-dart'),$('knockout'),$('missing-visit'),$('previous-review'),stage,$('ball-status'),$('game-status'),$('manual-clear'),$('manual-clear-feedback'));
+ const clearActions=make('div',undefined,'actions review-controls');
+ clearActions.append($('all-thrown'),$('manual-clear'));
+ right.append(q('.visit'),$('review-status'),$('pending-dart'),$('knockout'),$('missing-visit'),$('previous-review'),stage,$('ball-status'),$('game-status'),clearActions,$('manual-clear-feedback'));
  const manual=btn('Manuelle Eingabe',()=>window.openEntry()),options=btn('',()=>more.showModal());
  options.ariaLabel='Weitere Optionen';options.append(icon('more'));manual.prepend(icon('pen'));$('undo').prepend(icon('undo'));
  bar.append($('undo'),manual,$('next'),options);
@@ -35,20 +37,38 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  $('mode').addEventListener('click',()=>more.close());
  arena.append(btn('Fokus schließen',()=>$('mode').click(),'exit-focus'));
  input.append($('manual'),$('cancel-edit'),$('miss'),$('entry-status'));
- window.openEntry=()=>{more.close();if(!input.open)input.showModal();$('hit').focus()};
-
- $('cancel-edit').addEventListener('click',()=>input.close());
- $('miss').onclick=()=>{$('hit').value='0';$('manual').requestSubmit()};
- const grid=make('div',undefined,'pad');let multi='';
- for(const value of ['S','D','T',...Array.from({length:20},(_,i)=>20-i),'25','Bull']){
-  const b=btn(value,()=>{
-   if(['S','D','T'].includes(value)){
-    multi=value==='S'?'':value;[...grid.children].slice(0,3).forEach(el=>el.setAttribute('aria-pressed',el===b));return
-   }
-   $('hit').value=(Number(value)<=20?multi:'')+value;$('manual').requestSubmit();
-  });grid.append(b)
+ let multi='';
+ const pad=make('div',undefined,'dart-keypad');
+ const multipliers=make('div',undefined,'pad-multipliers');
+ const fields=make('div',undefined,'pad-fields');
+ const special=make('div',undefined,'pad-special');
+ function chooseMultiplier(value){
+   multi=value==='S'?'':value;
+   [...multipliers.children].forEach(el=>el.setAttribute('aria-pressed',String(el.textContent.startsWith(value+' '))));
  }
- input.onclose=()=>{$('cancel-edit').click();grid.firstChild.click()};input.append(grid);grid.firstChild.click();
+ for(const [code,label] of [['S','Single'],['D','Double'],['T','Triple']]){
+   const b=btn(code+' · '+label,()=>chooseMultiplier(code));
+   b.setAttribute('aria-label',label);multipliers.append(b);
+ }
+ function book(value){$('hit').value=value;$('manual').requestSubmit();}
+ for(let n=1;n<=20;n++)fields.append(btn(String(n),()=>book(multi+n)));
+ special.append(btn('25',()=>book('25')),btn('Bull',()=>book('Bull')),$('miss'));
+ $('miss').textContent='0 · Fehlwurf';$('miss').type='button';$('miss').onclick=()=>book('0');
+ pad.append(multipliers,fields,special);input.append(pad);
+ chooseMultiplier('S');
+ window.openEntry=()=>{
+   const hub=window.DuoDarts;
+   if(!selected&&hub?.hasUnresolved&&!hub.reviewReady){
+     $('manual-clear-feedback').textContent='Offene Kameratreffer werden erst nach der Aufnahme geprüft.';
+     return;
+   }
+   more.close();renderEntry();chooseMultiplier('S');
+   // The dialog contains no writable field. Focus stays on its own keypad.
+   if(!input.open)input.showModal();
+   multipliers.firstChild.focus({preventScroll:true});
+ };
+ $('cancel-edit').addEventListener('click',()=>input.close());
+ input.onclose=()=>{$('cancel-edit').click();chooseMultiplier('S')};
  function paint(){
    const hits=game.hits.map(h=>({...h,position:actions.find(a=>a.id===h.id)?.position}));
    const targetBoard=config.mode==='segment'||config.mode==='football';
@@ -203,4 +223,5 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  }).observe(document.body,{attributes:true,attributeFilter:['data-view']});
  slots.after(testArea);cams.append(next);choose(0);slot(0);
 })();
+
 

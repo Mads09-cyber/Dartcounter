@@ -134,81 +134,135 @@ function selectHit(hit){
   const estimates=details?.odds?.map(o=>o.label+' '+Math.round(o.share*100)+' %').join(' · ');
   entryStatus(awaitingReview(hit)?[details.reason,estimates?'Feldgewichte '+estimates:''].filter(Boolean).join(' · '):'');
   renderEntry();
-  window.openEntry?.();field.focus();
-  field.select();
+  window.openEntry?.();
 }
 function renderEntry(){
   const target=actions.find(action=>action.id===selected);
-  byId('hit-label').textContent=target?'Dart korrigieren · '+target.label:'Dart eingeben';
-  byId('submit-hit').textContent=target?'Ersetzen':'Buchen';
+  const hub=window.DuoDarts;
+  const reviewing=hub?.reviewReady&&(hub.pending||hub.knockPending);
+  byId('hit-label').textContent=target?'Dart korrigieren · '+target.label:reviewing?
+    'Dart '+(hub.pending?.index||hub.knockPending?.index)+' · Feld wählen':'Dart eingeben';
+  byId('submit-hit').hidden=!target;
+  byId('submit-hit').textContent='Treffer bestätigen';
+  byId('miss').disabled=!target&&(locked()||botTurn()||Boolean(hub?.hasUnresolved&&!hub.reviewReady));
   byId('cancel-edit').hidden=!target;
   const suggestion=target&&awaitingReview(target)&&target.detection.modelLabel;
   const button=byId('accept-model-tip');
   button.hidden=!suggestion;
   button.textContent=suggestion?'KI-Vorschlag '+suggestion+' übernehmen':'KI-Vorschlag übernehmen';
 }
-function refreshPending(){
-  const pending=window.DuoDarts?.pending;
-  const knock=window.DuoDarts?.knockPending;
-  byId('knockout').hidden=!knock||Boolean(pending);
-  const panel=byId('pending-dart');
-  panel.hidden=!pending;
-  if(!pending&&byId('pending-open')?.dataset)delete byId('pending-open').dataset.manual;
-  const unresolved=Boolean(pending||knock||botTurn());
-  byId('next').disabled=unresolved||!game.hits.length||(game.winner!==null&&!cameraFinish());
-  byId('manual-clear').disabled=readOnly||botTurn()||Boolean(pending)||Boolean(window.DuoDarts?.testing);
-  byId('all-thrown').disabled=unresolved||locked();
-  byId('miss').disabled=unresolved||locked();
-  byId('finish-training').disabled=unresolved;
-  if(knock)byId('knockout-title').textContent=knock.count===1?'Ein Dart ist verschwunden':'Mehrere Darts sind verschwunden';
-  else {
-    byId('knockout-field').value='';
-    byId('knockout-feedback').textContent='';
+function reviewEntry(){
+  if(!window.DuoDarts?.reviewReady)return;
+  selected=null;byId('hit').value='';entryStatus('');renderEntry();window.openEntry?.();
+}
+function updateVisitMessage(){
+  const training=config.mode==='segment',football=config.mode==='football',clock=config.mode==='clock',cricket=config.mode==='cricket';
+  let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';
+  if(game.winner!==null) message=training?'Training abgeschlossen.':config.names[game.winner]+' gewinnt das Match.';
+  else if(botTurn())message=config.names[game.player]+' wirft';
+  else if(game.visitDone)message=(game.bust?'Überworfen':'Finish')+' · Darts entfernen';
+  else if(game.legWinner!==null) message=config.names[game.legWinner]+(game.setWinner!==null?' gewinnt den Satz.':' gewinnt das Leg.')+' Darts herausziehen oder weiter.';
+  else if(game.bust) message='Bust · Aufnahme zählt 0. Darts herausziehen oder weiter.';
+  else if(game.hits.length===3)message='Darts entfernen';
+  else if(clock)message+=' · Ziel '+(game.rest[game.player]===21?'Bull oder 25':game.rest[game.player]);
+  else if(cricket)message+=' · Drei Markierungen schließen ein Feld';
+  else if(!training && !football && game.entered[game.player]){
+    let route=[];
+    for(let darts=1;darts<=3-game.hits.length&&!route.length;darts++)route=DartGame.checkout(game.rest[game.player],darts,config.doubleOut);
+    if(route.length) message+=' · Checkout '+route.join(' → ');
   }
-  if(!pending){
-    byId('pending-field').value='';
+  byId('game-status').textContent=message;
+  if(football&&game.winner===null&&game.hits.length<3)
+    byId('game-status').textContent=game.ball?.player!==game.player?'Ball holen · 25 oder 50':game.ball.color==='red'?'Rotes Doppel treffen':'Grünes Doppel treffen';
+  const needsEntry=missingDarts&&!locked();
+  byId('missing-visit').hidden=!needsEntry;
+  byId('game-status').hidden=needsEntry;
+  if(needsEntry)byId('missing-count').textContent=game.hits.length+' von 3 Darts erfasst';
+}
+function renderQueuedVisit(hub){
+  const queued=hub?.queued||[];
+  if(!queued.length){
+    updateVisitMessage();
+    const shown=game.live||game.rows.at(-1);
+    byId('review-status').hidden=(Boolean(game.live)&&!locked()&&!missingDarts)||!shown?.hits?.some(awaitingReview);
+  }
+  // A checkpoint is also called for a queued throw, without a score-render.
+  // Refresh only the visit chips; scores/averages remain confirmed values.
+  const prev=game.rows.at(-1),shown=queued.length?game.live:game.live||prev;
+  const hits=queued.length?game.hits:shown?.hits||[];
+  const current=queued.length>0||Boolean(game.live);
+  byId('visit-label').textContent=(current?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+
+    (current?config.names[game.player]:shown?config.names[shown.player]:'');
+  byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>{
+    if(hits[i])return chip(hits[i],current);
+    const q=queued[i-hits.length];
+    if(!q)return make('span','–','dart empty');
+    const el=make(q.uncertain?'button':'span',undefined,'dart queued'+(q.uncertain?' needs-review':''));
+    const label=q.label==='?'?'?':/^\d+$/.test(q.label)&&+q.label>0&&+q.label<=20?'S'+q.label:q.label;
+    el.append(make('b',label));
+    if(q.uncertain){
+      el.type='button';
+      el.disabled=!hub.reviewReady||i!==hits.length;
+      el.setAttribute('aria-label','Dart '+(i+1)+' · unbekannt'+(el.disabled?', nach der Aufnahme prüfen':', Feld wählen'));
+      el.title=el.disabled?'Nach der Aufnahme prüfen':'Feld wählen';
+      if(!el.disabled)el.onclick=()=>{
+        // A possible fallen dart has its own end-of-visit options.
+        if(hub.knockPending){byId('knockout').scrollIntoView?.({block:'nearest'});return;}
+        reviewEntry();
+      };
+    }else el.setAttribute('aria-label','Dart '+(i+1)+' · '+label+' vorgemerkt');
+    return el;
+  }));
+  byId('visit-total').textContent=queued.length?'?':shown?.points||0;
+  if(queued.length){
+    const count=Math.min(3,hits.length+queued.length);
+    byId('game-status').textContent=hub.reviewReady?'Aufnahme prüfen · '+count+' von 3 Darts':
+      config.names[game.player]+' · Dart '+(count+1)+' von 3';
+    byId('game-status').hidden=false;
+    byId('review-status').hidden=true;
+  }
+}
+function refreshPending(){
+  const hub=window.DuoDarts,pending=hub?.pending,knock=hub?.knockPending;
+  const reviewing=Boolean(hub?.reviewReady);
+  const hasQueue=Boolean(hub?.hasUnresolved);
+  byId('knockout').hidden=!reviewing||!knock;
+  const panel=byId('pending-dart');
+  panel.hidden=!reviewing||!pending;
+  const blocked=botTurn()||Boolean(hub?.testing);
+  byId('next').disabled=blocked||(!hasQueue&&!game.hits.length)||(game.winner!==null&&!cameraFinish());
+  byId('next').textContent=hasQueue?(reviewing?'Aufnahme prüfen':'Aufnahme beenden'):cameraFinish()?'Ergebnis ansehen':game.legWinner!==null?'Nächstes Leg':'Aufnahme beenden';
+  byId('manual-clear').disabled=readOnly||blocked;
+  byId('all-thrown').disabled=blocked||locked()||reviewing;
+  byId('miss').disabled=blocked||(!selected&&(locked()||(hasQueue&&!reviewing)));
+  byId('finish-training').disabled=blocked||hasQueue;
+  // Do not open a second review UI for missing throws while resolving the queue.
+  byId('missing-visit').hidden=hasQueue||!missingDarts||locked();
+  renderQueuedVisit(hub);
+  if(knock&&reviewing)byId('knockout-title').textContent='Dart '+knock.index+' · möglicher herausgefallener Dart';
+  else byId('knockout-feedback').textContent='';
+  if(!reviewing||!pending){
     byId('pending-feedback').textContent='';
     return;
   }
-  const later=Number.isFinite(pending.certainty)&&pending.count<3&&!pending.removed&&!knock;
-  const detail=byId('pending-detail'),open=byId('pending-open');
-  if(detail&&open){
-    detail.hidden=later&&open.dataset?.manual!=='yes';
-    open.hidden=!detail.hidden;
-    open.onclick=()=>{open.dataset.manual='yes';open.hidden=true;detail.hidden=false;};
-  }
-  byId('pending-title').textContent=pending.count+' von 3 Darts erfasst · '+(pending.label==='0'?'Möglichen Fehlwurf prüfen':later?'Weiterwerfen oder jetzt prüfen':'Feld unklar');
+  byId('pending-title').textContent='Dart '+pending.index+' prüfen · '+(pending.missing?'Treffer fehlt':pending.label==='0'?'Möglicher Fehlwurf':'Feld unklar');
   const options=pending.odds.filter(({share})=>share>=.01);
   if(pending.personal)options.sort((a,b)=>Number(b.label===pending.personal)-Number(a.label===pending.personal));
   const estimate=byId('pending-estimate');
-  estimate.hidden=!options.length&&!pending.evidence;
-  estimate.textContent='Feldvorschläge · geometrische Gewichtung';
-  const evidence=pending.evidence;
-  if(evidence&&window.DartEventModel){
-    const measured=window.DartEventModel.rates(evidence);
-    estimate.textContent='Vergleichsdaten · '+measured+(options.length?' · Feldgewichtung unten':'');
-  }
-  if(Number.isFinite(pending.certainty))estimate.textContent='Unsicher · geometrische Feldgewichte, keine gemessenen Trefferquoten';
-  if(!options.length&&pending.label){
-    const button=make('button',pending.label+' übernehmen');
-    button.type='button';
-    button.onclick=()=>resolvePending(pending.label);
-    byId('pending-options').replaceChildren(button);
-    return;
-  }
-  byId('pending-options').replaceChildren(...options.map(({label,share})=>{
-    const btn=make('button',(label===pending.personal?'Persönlich · ':'')+label+' · ca. '+Math.round(share*100)+' %');
-    btn.type='button';
-    btn.onclick=()=>resolvePending(label);
-    return btn;
+  estimate.hidden=!options.length;
+  estimate.textContent='Erkannte Feldvorschläge · bitte prüfen';
+  const choices=options.length?options:pending.label?[{label:pending.label}]:[];
+  byId('pending-options').replaceChildren(...choices.map(({label,share})=>{
+    const btn=make('button',(label===pending.personal?'Persönlich · ':'')+label+
+      (Number.isFinite(share)?' · ca. '+Math.round(share*100)+' %':' übernehmen'));
+    btn.type='button';btn.onclick=()=>resolvePending(label);return btn;
   }));
 }
 function resolvePending(label){
   if(window.DuoDarts?.resolve(label)){
-    byId('pending-field').value='';
     byId('pending-feedback').textContent='';
   }else if(window.DuoDarts?.pending){
-    byId('pending-feedback').textContent='Gültiges Feld eingeben, z. B. T20, D16, 25, Bull oder 0.';
+    byId('pending-feedback').textContent='Bitte das richtige Feld nach der Aufnahme auswählen.';
   }
 }
 function autoAction(hit){return actions.find(action=>action.id===hit.id&&action.detection?.origin==='camera');}
@@ -292,27 +346,13 @@ function render(){
   const shownHits=shown?.hits||[];
   const current=Boolean(game.live);
   byId('review-status').hidden=(current&&!locked()&&!missingDarts)||!shownHits.some(awaitingReview);
-  byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>shownHits[i]?chip(shownHits[i],current):make('span','–','dart empty')));
+  // Visit chips (including unconfirmed camera slots) are rendered by refreshPending.
   const previousNeedsReview=current&&Boolean(previousVisit?.hits.some(awaitingReview));
   byId('previous-review').hidden=!previousNeedsReview;
   byId('previous-darts').replaceChildren(...(previousNeedsReview?previousVisit.hits.map(hit=>chip(hit)):[]));
   byId('visit-total').textContent=shown?.points||0;
   byId('visit-unit').textContent=clock?'Ziele':football?'Tore':training?'Zieltreffer':'Punkte';
-  let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';
-  if(game.winner!==null) message=training?'Training abgeschlossen.':config.names[game.winner]+' gewinnt das Match.';
-  else if(botTurn())message=config.names[game.player]+' wirft';
-  else if(game.visitDone)message=(game.bust?'Überworfen':'Finish')+' · Darts entfernen';
-  else if(game.legWinner!==null) message=config.names[game.legWinner]+(game.setWinner!==null?' gewinnt den Satz.':' gewinnt das Leg.')+' Darts herausziehen oder weiter.';
-  else if(game.bust) message='Bust · Aufnahme zählt 0. Darts herausziehen oder weiter.';
-  else if(game.hits.length===3)message='Darts entfernen';
-  else if(clock)message+=' · Ziel '+(game.rest[game.player]===21?'Bull oder 25':game.rest[game.player]);
-  else if(cricket)message+=' · Drei Markierungen schließen ein Feld';
-  else if(!training && !football && game.entered[game.player]){
-    let route=[];
-    for(let darts=1;darts<=3-game.hits.length&&!route.length;darts++)route=DartGame.checkout(game.rest[game.player],darts,config.doubleOut);
-    if(route.length) message+=' · Checkout '+route.join(' → ');
-  }
-  byId('game-status').textContent=message;
+  updateVisitMessage();
   byId('manual-clear-feedback').textContent='';
   const marks=byId('cricket-marks');
   marks.hidden=!cricket;
@@ -333,12 +373,6 @@ function render(){
   const ball=byId('ball-status');
   ball.hidden=!football;
   ball.textContent=game.ball?'Ballbesitz · '+config.names[game.ball.player]+(game.ball.color==='red'?' · Rot':' · Grün'):'Ball frei';
-  if(football&&game.winner===null&&game.hits.length<3)
-    byId('game-status').textContent=game.ball?.player!==game.player?'Ball holen · 25 oder 50':game.ball.color==='red'?'Rotes Doppel treffen':'Grünes Doppel treffen';
-  const needsEntry=missingDarts&&!locked();
-  byId('missing-visit').hidden=!needsEntry;
-  byId('game-status').hidden=needsEntry;
-  if(needsEntry)byId('missing-count').textContent=game.hits.length+' von 3 Darts erfasst';
   byId('training-board-wrap').hidden=!training&&!football;
   if(training||football)drawTrainingBoard(football);
 
@@ -383,21 +417,15 @@ function render(){
   refreshPending();
 }
 
-byId('pending-form').onsubmit=event=>{
-  event.preventDefault();
-  resolvePending(byId('pending-field').value);
-};
+byId('pending-pick').onclick=reviewEntry;
 byId('discard-pending').onclick=()=>resolvePending(null);
 function resolveKnockout(label){
   if(!window.DuoDarts?.resolveKnockout(label))
-    byId('knockout-feedback').textContent='Gültiges Feld eingeben oder den Fall als Herausziehen bestätigen.';
+    byId('knockout-feedback').textContent='Bitte das neue Feld auswählen oder Herausziehen bestätigen.';
 }
 byId('knockout-fell').onclick=()=>resolveKnockout('0');
 byId('knockout-removed').onclick=()=>resolveKnockout(null);
-byId('knockout-form').onsubmit=event=>{
-  event.preventDefault();
-  resolveKnockout(byId('knockout-field').value);
-};
+byId('knockout-pick').onclick=reviewEntry;
 byId('manual').onsubmit=event=>{
   event.preventDefault();
   const field=byId('hit'), hit=DartGame.parseHit(field.value);
@@ -411,10 +439,11 @@ byId('manual').onsubmit=event=>{
     if(!commit(corrected,'Treffer korrigiert. Punkte und Statistiken wurden neu berechnet.'))return;
     window.DartLearning?.record(corrected.find(a=>a.id===selected));
     selected=null;
-  }else if(window.DuoDarts?.pending){
-    if(!window.DuoDarts.resolve(hit.label))return;
-  }else if(window.DuoDarts?.knockPending){
-    if(!window.DuoDarts.resolveKnockout(hit.label))return;
+  }else if(window.DuoDarts?.hasUnresolved){
+    const hub=window.DuoDarts;
+    if(!hub.reviewReady){entryStatus('Treffer werden nach der Aufnahme geprüft.');return;}
+    if(hub.knockPending){if(!hub.resolveKnockout(hit.label))return;}
+    else if(!hub.resolve(hit.label))return;
   }else if(!add(hit.label))return;
   field.value='';
   byId('input-sheet')?.close();renderEntry();
@@ -455,6 +484,13 @@ byId('manual-clear').onclick=()=>{
   }else byId('manual-clear-feedback').textContent='Bitte zuerst den offenen Treffer prüfen oder kurz auf die Kamera warten.';
 };
 byId('next').onclick=()=>{
+  if(window.DuoDarts?.hasUnresolved){
+    if(window.DuoDarts.beginReview()) {
+      if(window.DuoDarts.pending)reviewEntry();
+      else byId('knockout').scrollIntoView?.({block:'nearest'});
+    }
+    return;
+  }
   if(cameraFinish()){
     window.dispatchEvent(new Event('camera-match-cleared'));
     return;
@@ -463,14 +499,10 @@ byId('next').onclick=()=>{
 };
 byId('all-thrown').onclick=()=>{
   if(locked())return;
-  const visit=DartGame.key(game);
-  const misses=Array.from({length:3-game.hits.length},()=>({type:'hit',key:visit,label:'0',source:'manuell',detection:{origin:'manual'},id:crypto.randomUUID(),...actionMeta()}));
-  if(window.DuoDarts?.ready){
-    commit([...actions,...misses],'Offene Darts als Fehlwürfe gebucht.','hit');
-    return;
-  }
-  if(commit([...actions,...misses,{type:'end',key:visit,at:new Date().toISOString()}],'Offene Darts als Fehlwürfe gebucht.','end'))
-    window.dispatchEvent(new Event('manual-advance'));
+  if(window.DuoDarts?.beginReview(true)){
+    if(window.DuoDarts.pending)reviewEntry();
+    else byId('knockout').scrollIntoView?.({block:'nearest'});
+  }else byId('manual-clear-feedback').textContent='Bitte kurz auf die Kamera warten und dann erneut prüfen.';
 };
 function focusResult(){
   window.CrazyStats?.focusSession(actions.find(action=>action.type==='hit')?.id);
@@ -611,4 +643,5 @@ if(readOnly){document.body.classList.add('read-only');document.title='CRAZYFROG 
 window.Scoreboard={get botTurn(){return botTurn();},get game(){return game;},get actions(){return actions;},get revision(){return revision;},
   get missingDarts(){return missingDarts;},setMissingDarts,locked,add,knockouts,matchCameraShots,advance,repeatPractice,refreshPending};
 settings();render();
+
 

@@ -425,3 +425,22 @@ body.at-start{overflow:hidden}
 #pending-dart:has(#pending-detail[hidden]) #pending-title{margin:0;font-size:14px;line-height:1.35}
 #pending-open{flex-shrink:0;min-height:44px;font-size:14px;padding:8px 12px}
 .clean .live:has(#pending-dart:not([hidden])){max-height:calc(100dvh - 144px);overflow:auto}
+
+
+
+/* v23.2 — no review overlay until the visit is complete. */
+.dart-list .queued b{opacity:.9}
+.dart-list .queued.needs-review b{color:var(--warn)}
+.dart-list .queued.needs-review:disabled{outline:1px dashed var(--warn);outline-offset:-1px}
+.review-controls{display:flex;gap:8px;flex-wrap:wrap}
+.review-controls button{flex:1;min-height:44px}
+#pending-detail>.actions{margin-top:8px}
+.dart-keypad{display:grid;gap:9px;margin-top:12px}
+.pad-multipliers,.pad-special{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.pad-fields{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.dart-keypad button{min-height:48px;font-weight:700;font-size:19px;padding:8px 4px;touch-action:manipulation}
+.dart-keypad .pad-multipliers button{font-size:clamp(12px,2.4vw,16px)}
+.dart-keypad .pad-multipliers button[aria-pressed=true]{color:var(--base);background:var(--lime);border-color:var(--lime)}
+.dart-keypad .pad-special button{font-size:16px}
+#input-sheet #manual{margin-bottom:8px}
+@media (max-height:560px){.dart-keypad button{min-height:40px}}

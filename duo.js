@@ -3,13 +3,18 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
   const streams=new Map(), clears=new Map();
   const unbooked=[];
   let testing=false,generation=0,active=[],finished=false,knockout=null;
+  let reviewRequested=false,manualCleared=false;
+  const count=()=>board.game.hits.length+unbooked.length;
+  const reviewReady=()=>unbooked.length>0&&(reviewRequested||count()>=3);
+  const needsReview=(label,picked)=>label==='0'||Boolean(picked?.confirmation)||
+    (Number.isFinite(picked?.certainty)&&picked.certainty<.75);
   const removedByHand=new Set();
   const resolvedFalls=new Set();
   const board=window.Scoreboard;
   const turn=()=>generation+':'+DartGame.key(board.game);
   const now=()=>performance.now();
   const fusion=DartFusion({turn,resolve:window.FrogPrecision?.resolve,onRefine(original,reading,resolved){
-    if(resolved?.confirmation||(resolved||reading).label==='0')return;
+    if(reviewReady()||needsReview((resolved||reading).label,resolved||reading))return;
     const item=unbooked.find(shot=>shot.observation===original);
     if(!item||!item.confirmation||!resolved&&(reading.partial||reading.confirmation))return;
     const picked=resolved||reading;
@@ -27,7 +32,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       window.dispatchEvent(new CustomEvent('camera-trial',{detail:detailText+(Number.isFinite(detail.picked?.certainty)?' → '+label+' · Modellgewicht '+Math.round(detail.picked.certainty*100)+' %':'')+(detail.reason?' · '+detail.reason:'')}));
       return true;
     }
-    if(board.botTurn||board.locked()||board.missingDarts||board.game.hits.length+unbooked.length>=3)return false;
+    if(board.botTurn||board.locked()||board.missingDarts||reviewRequested||count()>=3)return false;
     const readings=detail.readings.map(({camera,shotId,label,position,error,evidence})=>({camera,shotId,label,position,error,evidence}));
     const personal=detail.readings.length===1?detail.picked?.personal:
       detail.readings.every(r=>r.personal&&r.personal===detail.readings[0].personal)?detail.readings[0].personal:undefined;
@@ -43,7 +48,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     const conflict=!weighted&&detail.readings.length===2&&detail.readings.every(r=>!r.partial)
       &&detail.readings[0].label!==detail.readings[1].label;
     // Zero from an image is only a proposal, never a silently booked miss.
-    const confirmation=label==='0'||Boolean(detail.picked?.confirmation)||conflict;
+    const confirmation=needsReview(label,detail.picked)||conflict;
     let odds=detail.picked?.odds||[];
     if(conflict){
       const weights=new Map();
@@ -66,17 +71,17 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       if(!unbooked.length&&!knockout)localStorage.removeItem(pendingKey);
       else localStorage.setItem(pendingKey,JSON.stringify({turn:DartGame.key(board.game),
         last:board.actions.at(-1)?.id,length:board.actions.length,config:board.game.config,
-        queue:unbooked,knockout}));
+        queue:unbooked,knockout,reviewRequested}));
     }catch{}
     board.refreshPending();
   }
   function drainShots(){
     while(!board.locked()&&unbooked.length&&!unbooked[0].confirmation){
-      const {label,source,position,meta}=unbooked[0];
-      if(!board.add(label,source,position,meta))break;
-      unbooked.shift();
+      const item=unbooked.shift(),{label,source,position,meta}=item;
+      if(!board.add(label,source,position,meta)){unbooked.unshift(item);break;}
     }
     if(board.locked()){unbooked.length=0;knockout=null;}
+    if(!unbooked.length)reviewRequested=false;
     checkpoint();
   }
   function update(){
@@ -93,22 +98,32 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     resolvedFalls.clear();
     knockout=null;
     unbooked.length=0;
-    finished=false;
+    finished=false;reviewRequested=false;manualCleared=false;
     board.setMissingDarts(false);
     checkpoint();
     fusion.reset();
   }
-  function advance(){
-    if(unbooked.length||knockout)return;
-    if(board.botTurn||testing||finished||fusion.waiting()||!board.game.hits.length||!active.length)return;
-    const t=turn();
-    // Keep a recently ready camera in the check when a hand briefly obscures it.
-    const time=now();
+  function freshClear(){
+    const t=turn(),time=now();
     const observations=[...streams].filter(([,state])=>time-state.readyAt<2300)
       .map(([id])=>clears.get(id));
-    if(!observations.length||!observations.every(reading=>reading?.turn===t&&time-reading.at<1800))return;
+    return observations.length&&observations.every(reading=>reading?.turn===t&&time-reading.at<1800)?observations:null;
+  }
+  function advance(){
+    if(board.botTurn||testing||finished||fusion.waiting())return;
+    const observations=freshClear();
+    if(unbooked.length){
+      // A full visit or confirmed removal opens review. Until then the queue
+      // is visible only as non-interrupting chips, not as a dialog.
+      if((manualCleared||observations?.some(r=>r.removed))&&!reviewRequested){
+        reviewRequested=true;checkpoint();
+      }
+      return;
+    }
+    if(!board.game.hits.length){manualCleared=false;return;}
+    if(!manualCleared&&(!active.length||!observations))return;
     if(!board.locked()){
-      if(observations.some(reading=>reading.removed))board.setMissingDarts(true);
+      if(manualCleared||observations?.some(r=>r.removed))board.setMissingDarts(true);
       return;
     }
     if(board.game.winner!==null){
@@ -118,30 +133,52 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     }else if(board.advance(true))reset();
   }
   function canResolveKnockout(){
-    return knockout&&unbooked.every(item=>!item.confirmation||item.meta.readings.some(
-      reading=>reading.camera===knockout.camera&&knockout.shotIds.includes(reading.shotId)));
+    return knockout&&unbooked[0]?.kind==='knockout';
   }
   function resolveKnockout(label,automatic=false){
-    if(!canResolveKnockout())return false;
+    if(!reviewReady()||!canResolveKnockout())return false;
+    reviewRequested=true;
     const {camera,shotIds}=knockout;
+    const item=unbooked.shift();
     if(label===null){
       removedByHand.add(camera);
       if(clears.has(camera))clears.get(camera).removed=true;
-    }else if(!board.knockouts(camera,shotIds,unbooked,label,automatic))return false;
-    else unbooked.length=0;
+    }else {
+      // Earlier uncertain darts have already been reviewed; later darts remain
+      // queued so recording the new impact cannot change their throw order.
+      if(!board.knockouts(camera,shotIds,[],label,automatic)){
+        unbooked.unshift(item);return false;
+      }
+    }
     for(const shotId of shotIds)resolvedFalls.add(shotId);
     knockout=null;
     drainShots();
     advance();
     return true;
   }
+  function beginReview(allThrown=false){
+    if(testing||board.botTurn||board.locked())return false;
+    fusion.flush(now());
+    if(fusion.waiting())return false;
+    if(allThrown){
+      // A camera may miss an entire throw. Never fill missing slots with zeros.
+      while(count()<3)unbooked.push({label:null,source:'manuell',meta:{origin:'manual'},
+        odds:[],confirmation:true,kind:'missing'});
+    }
+    if(!unbooked.length)return false;
+    reviewRequested=true;checkpoint();return true;
+  }
   window.DuoDarts={
     turn,reset,
     get learning(){return !testing&&!!window.DartLearning?.enabled;},
     get testing(){return testing},
     get ready(){return active.length>0},
-    get watchClear(){return !testing&&!finished&&board.game.hits.length+unbooked.length>0},
-    get hold(){return Boolean(board.botTurn)||Boolean(knockout)||board.missingDarts||board.game.hits.length+unbooked.length>=3},
+    get watchClear(){return !testing&&!finished&&count()>0},
+    get hold(){return Boolean(board.botTurn)||board.missingDarts||reviewRequested||count()>=3},
+    get reviewReady(){return reviewReady();},
+    get hasUnresolved(){return unbooked.length>0;},
+    get queued(){return unbooked.map(item=>({label:item.confirmation?'?':item.label,uncertain:!!item.confirmation}));},
+    beginReview,
     get phase(){
       if(testing)return 'test';
       if(knockout||unbooked.length||board.missingDarts)return 'review';
@@ -150,21 +187,24 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       return 'ready';
     },
     get pending(){return !canResolveKnockout()&&unbooked[0]?.confirmation?
-      {removed:[...clears.values()].some(r=>r.removed),personal:unbooked[0].meta.readings.length===1&&window.DartLearning?.enabled?unbooked[0].observation?.personal:null,label:unbooked[0].label,certainty:unbooked[0].meta.certainty,evidence:unbooked[0].observation?.evidence,odds:unbooked[0].odds,count:board.game.hits.length+unbooked.length}:null},
-    get knockPending(){return knockout?{count:knockout.shotIds.length}:null},
+      {removed:manualCleared||[...clears.values()].some(r=>r.removed),personal:unbooked[0].meta?.readings?.length===1&&window.DartLearning?.enabled?unbooked[0].observation?.personal:null,label:unbooked[0].label,certainty:unbooked[0].meta?.certainty,evidence:unbooked[0].observation?.evidence,odds:unbooked[0].odds||[],count:count(),index:board.game.hits.length+1,missing:unbooked[0].kind==='missing'}:null},
+    get knockPending(){return canResolveKnockout()?{count:knockout.shotIds.length,index:board.game.hits.length+1}:null},
     resolveKnockout,
     confirmClear(){
       if(testing||board.botTurn||finished)return false;
       fusion.flush(now());
       if(fusion.waiting())return false;
-      if(knockout&&!resolveKnockout(null))return false;
-      if(unbooked.length)return false;
+      if(unbooked.length){
+        // Keep the unresolved queue even if the player clears the physical board.
+        reviewRequested=true;manualCleared=true;
+        window.dispatchEvent(new Event('camera-manual-clear'));
+        checkpoint();return true;
+      }
       if(board.locked()&&board.game.hits.length){
         if(board.game.winner!==null){finished=true;window.dispatchEvent(new Event('camera-match-cleared'));}
         else if(!board.advance(true))return false;
         else reset();
       }else{
-        // Do not invent missing throws or end a partially scored visit.
         generation++;fusion.reset();clears.clear();removedByHand.clear();
         if(board.game.hits.length)board.setMissingDarts(true);
       }
@@ -173,22 +213,32 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     },
     resolve(value){
       const item=unbooked[0];
-      if(!item?.confirmation||board.locked())return false;
+      if(!reviewReady()||!item?.confirmation||item.kind==='knockout'||board.locked())return false;
+      // Latch review on entry: discarding one provisional dart must not close
+      // the review while there are still other unknowns from the same visit.
+      reviewRequested=true;
       if(value!==null){
         const hit=DartGame.parseHit(value);
         if(!hit)return false;
+        unbooked.shift();
         if(!board.add(hit.label,item.source,undefined,{...item.meta,
-          decision:'confirmed',previous:item.label,reason:item.meta.reason,modelLabel:undefined}))return false;
-        window.DartLearning?.record(board.actions.at(-1));
-      }else if(knockout){
-        const discarded=item.meta.readings.filter(reading=>reading.camera===knockout.camera).map(r=>r.shotId);
-        knockout.shotIds=knockout.shotIds.filter(shotId=>!discarded.includes(shotId));
-        if(!knockout.shotIds.length)knockout=null;
+          decision:'confirmed',previous:item.label,reason:item.meta.reason,modelLabel:undefined})){
+          unbooked.unshift(item);return false;
+        }
+        if(item.meta.origin==='camera')window.DartLearning?.record(board.actions.at(-1));
+      }else{
+        unbooked.shift();
+        if(knockout){
+          const discarded=(item.meta.readings||[]).filter(reading=>reading.camera===knockout.camera).map(r=>r.shotId);
+          knockout.shotIds=knockout.shotIds.filter(shotId=>!discarded.includes(shotId));
+          if(!knockout.shotIds.length){
+            const marker=unbooked.find(q=>q.kind==='knockout');
+            if(marker){marker.kind='missing';marker.source='manuell';marker.meta={origin:'manual'};}
+            knockout=null;
+          }
+        }
       }
-      unbooked.shift();
-      drainShots();
-      advance();
-      return true;
+      drainShots();advance();return true;
     },
     test(on){
       if(on&&(fusion.waiting()||unbooked.length||knockout))return false;
@@ -201,7 +251,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       if(!ready)clears.delete(id);
     },
     hit(id,hit){
-      if(board.botTurn||hit.turn!==turn()||knockout||(!testing&&board.missingDarts))return;
+      if(board.botTurn||hit.turn!==turn()||(!testing&&(board.missingDarts||reviewRequested)))return;
       clears.delete(id);
       update();
       const reading={...hit,camera:id};
@@ -218,14 +268,16 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
         window.dispatchEvent(new CustomEvent('camera-trial',{detail:'Kamera '+id+' · Dart verschwunden'}));
         return true;
       }
-      if(board.botTurn||knockout||board.locked()||board.missingDarts||fusion.waiting()||
-        board.game.hits.length+unbooked.length>=3)return false;
+      if(board.botTurn||knockout||board.locked()||board.missingDarts||reviewRequested||fusion.waiting()||
+        count()>=3)return false;
       const shotIds=board.matchCameraShots(id,event.shotIds.filter(shotId=>!resolvedFalls.has(shotId)),unbooked);
       if(!shotIds.length)return false;
       knockout={camera:id,shotIds};
-      update();
-      if(event.automatic&&active.length===1&&shotIds.length===event.shotIds.length&&resolveKnockout('0',true))return true;
-      checkpoint();
+      // A possible impact is an unresolved slot, not a blocking modal.
+      // Let the player finish the remaining throws before deciding.
+      unbooked.push({kind:'knockout',label:null,source:'Kamera '+id,
+        meta:{origin:'camera',readings:[]},odds:[],confirmation:true});
+      update();checkpoint();
       return true;
     },
     disconnect(id){
@@ -239,7 +291,6 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       if(observedTurn!==turn())return;
       const firstRemoval=removed&&!clears.get(id)?.removed;
       clears.set(id,{turn:observedTurn,removed:removed||removedByHand.has(id),at:now()});
-      if(knockout?.camera===id&&removed&&canResolveKnockout())resolveKnockout(null);
       if(firstRemoval&&unbooked.length)board.refreshPending();
       update();advance();
     }
@@ -251,6 +302,11 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
       !board.locked()&&saved.queue.length+board.game.hits.length<=3){
       unbooked.push(...saved.queue);
       knockout=saved.knockout;
+      reviewRequested=!!saved.reviewRequested;
+      // Migrate the previous version's independent knockout record.
+      if(knockout&&!unbooked.some(q=>q.kind==='knockout')&&count()<3)
+        unbooked.push({kind:'knockout',label:null,source:'Kamera '+knockout.camera,meta:{origin:'camera',readings:[]},odds:[],confirmation:true});
+      if(knockout&&!unbooked.some(q=>q.kind==='knockout'))knockout=null;
       board.refreshPending();
     }
   }catch{}
@@ -259,10 +315,11 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     if(['undo','start'].includes(event.detail))reset();
     if(event.detail==='change'&&board.game.winner===null)finished=false;
     if(event.detail==='change'&&board.locked()&&unbooked.length){
-      unbooked.length=0;
+      unbooked.length=0;knockout=null;reviewRequested=false;
       checkpoint();
     }
   });
   setInterval(()=>{update();fusion.flush(now());advance();},80);
 }
+
 

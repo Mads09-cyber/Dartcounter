@@ -1189,7 +1189,7 @@ function watchForFall(image,threshold,w,turn,broadMotion){
   motionWindow=0;reference=image;loss=null;fallHistory=[];lastPoint=null;
   clearFrames=0;clearConfirmed=false;
   hub.occupied(id);
-  detectStatus('Herausgefallene Darts erkannt','review');
+  detectStatus('Dart erfasst · Prüfung nach Aufnahme',hub.hold?'review':'hit');
   return true;
 }
 let checkingSince=null;
@@ -1367,7 +1367,7 @@ async function processObservation(image,w,h,epoch) {
   const shape=result.shape;
   if(!shape){
     candidate=null;
-    if(motionWindow===1)detectStatus('Spitze unklar · Treffer bei Bedarf manuell eintragen','review');
+    if(motionWindow===1)detectStatus('Spitze unklar · nach Aufnahme prüfen','hit');
     return;
   }
   const point=shape.point;
@@ -1489,7 +1489,7 @@ async function processObservation(image,w,h,epoch) {
   motionWindow=0;
   reference=image;lastPoint=shape.shaftOnly?null:inverse(...scoredPoint);candidate=null;
   if((!hub.testing&&turnLocked()))detectStatus('Aufnahme abgeschlossen · Darts entfernen','waiting');
-  else if(confirmation)detectStatus('Neuer Dart erkannt · Feld prüfen','review');
+  else if(confirmation||label==='0')detectStatus('Dart erfasst · Prüfung nach Aufnahme',hub.hold?'review':'hit');
   else detectStatus('Dart erkannt · '+label,'hit');
 }
 
@@ -1745,4 +1745,5 @@ if(new URLSearchParams(location.search).get('camera')==='1'){
   window.DartCameras.B=createDartCamera('B');
 }
 }
+
 

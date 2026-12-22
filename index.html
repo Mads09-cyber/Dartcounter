@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0A0C0D">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=23.0">
+<link rel="stylesheet" href="style.css?v=23.2">
 <style>
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
@@ -88,33 +88,23 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
   </div>
   <section id="pending-dart" class="panel" aria-labelledby="pending-title" hidden>
     <h3 id="pending-title" role="status">Neuer Dart erkannt · Feld unklar</h3>
-    <button type="button" id="pending-open" hidden>Jetzt prüfen</button>
     <div id="pending-detail">
-    <small id="pending-estimate">Geschätzte Feldwahrscheinlichkeiten</small>
-    <div id="pending-options" class="actions"></div>
-    <form id="pending-form">
-      <label for="pending-field">Tatsächliches Feld</label>
-      <div class="input-row">
-        <input id="pending-field" maxlength="12" placeholder="z. B. D16 oder 0" required>
-        <button type="submit">Buchen</button>
+      <small id="pending-estimate">Erkannte Feldvorschläge</small>
+      <div id="pending-options" class="actions"></div>
+      <div class="actions">
+        <button id="pending-pick" class="primary" type="button">Feld wählen</button>
         <button id="discard-pending" type="button">Kein Wurf</button>
       </div>
-    </form>
-    <small id="pending-feedback" role="status"></small></div>
+      <small id="pending-feedback" role="status"></small>
+    </div>
   </section>
   <section id="knockout" class="panel" aria-labelledby="knockout-title" hidden>
     <h3 id="knockout-title" role="status">Ist ein Dart herausgefallen?</h3>
     <div class="actions">
+      <button id="knockout-pick" class="primary" type="button">Neues Feld wählen</button>
       <button id="knockout-fell" type="button">Neuer Dart auch gefallen · 0</button>
       <button id="knockout-removed" type="button">Darts herausgezogen</button>
     </div>
-    <form id="knockout-form">
-      <label for="knockout-field">Feld des neuen Darts, falls er stecken blieb</label>
-      <div class="input-row">
-        <input id="knockout-field" maxlength="12" placeholder="z. B. S4" required>
-        <button type="submit">Buchen</button>
-      </div>
-    </form>
     <small id="knockout-feedback" role="status"></small>
   </section>
   <div id="missing-visit" hidden>
@@ -129,8 +119,8 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 <div id="training-board-wrap" hidden><details open class="panel"><summary>Zielscheibe</summary><canvas id="training-board" width="360" height="360" role="img"></canvas></details></div>
 <section class="entry" aria-label="Treffer korrigieren oder eingeben">
   <form id="manual">
-    <label for="hit" id="hit-label">Dart eingeben</label>
-    <div class="input-row"><input id="hit" maxlength="12" placeholder="T20, D16, 20, Bull, 0" autocomplete="off" autocapitalize="characters" required><button id="submit-hit" class="primary">Buchen</button></div>
+    <p id="hit-label">Dart eingeben</p>
+    <input id="hit" type="hidden"><button id="submit-hit" class="primary" type="submit" hidden>Treffer bestätigen</button>
     <button id="accept-model-tip" type="button" hidden>KI-Vorschlag übernehmen</button>
   </form>
   <div class="actions">
@@ -436,17 +426,17 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="registration.js?v=18.1"></script>
 <script type="application/x-frog" data-app="event-model.js?v=18.1"></script>
 <script type="application/x-frog" data-app="adaptive.js?v=23.0"></script>
-<script type="application/x-frog" data-app="score.js?v=23.1"></script>
+<script type="application/x-frog" data-app="score.js?v=23.2"></script>
 <script type="application/x-frog" data-app="precision.js?v=23.0"></script>
-<script type="application/x-frog" data-app="fusion.js?v=23.0"></script>
-<script type="application/x-frog" data-app="duo.js?v=23.1"></script>
+<script type="application/x-frog" data-app="fusion.js?v=23.2"></script>
+<script type="application/x-frog" data-app="duo.js?v=23.2"></script>
 <script type="application/x-frog" data-app="phone.js?v=23.1"></script>
-<script type="application/x-frog" data-app="camera.js?v=23.1"></script>
+<script type="application/x-frog" data-app="camera.js?v=23.2"></script>
 <script type="application/x-frog" data-app="pairing.js?v=18.1"></script>
 <script type="application/x-frog" data-app="stats-data.js?v=18.1"></script>
 <script type="application/x-frog" data-app="stats-ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=18.1"></script>
-<script type="application/x-frog" data-app="design.js?v=23.1"></script>
+<script type="application/x-frog" data-app="design.js?v=23.2"></script>
 <script type="application/x-frog" data-app="match-tools.js?v=23.0"></script>
 <script type="application/x-frog" data-app="video-lab.js?v=21.0"></script>
 <dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
@@ -455,4 +445,5 @@ Gast</textarea></label>
 <div class="actions"><button id="usage-off">Ablehnen</button><button id="usage-on">Zustimmen</button></div></dialog>
 <script defer src="verbindung.js"></script><script defer src="zugriff.js"></script><script type="application/x-frog" data-app="nutzung.js?v=20.0"></script><script defer src="geraet.js?v=18.1"></script></body>
 </html>
+
 
