@@ -1,5 +1,6 @@
 'use strict';
-if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
+if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!window.DuoDarts){
+  (function initializeDuo(){
   const streams=new Map(), clears=new Map();
   const unbooked=[];
   let testing=false,generation=0,active=[],finished=false,knockout=null;
@@ -13,7 +14,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
   const board=window.Scoreboard;
   const turn=()=>generation+':'+DartGame.key(board.game);
   const now=()=>performance.now();
-  const fusion=DartFusion({turn,resolve:window.FrogPrecision?.resolve,onRefine(original,reading,resolved){
+  const fusion=window.DartFusion({turn,resolve:window.FrogPrecision?.resolve,onRefine(original,reading,resolved){
     if(reviewReady()||needsReview((resolved||reading).label,resolved||reading))return;
     const item=unbooked.find(shot=>shot.observation===original);
     if(!item||!item.confirmation||!resolved&&(reading.partial||reading.confirmation))return;
@@ -320,6 +321,5 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'){
     }
   });
   setInterval(()=>{update();fusion.flush(now());advance();},80);
+  })();
 }
-
-

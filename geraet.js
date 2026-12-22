@@ -28,15 +28,52 @@
      link.rel='preload';link.as='script';link.href=source.dataset.app;
      document.head.append(link);
    }
+   const mode=new URLSearchParams(location.search);
+   const screen=mode.get('score')!=='1'&&mode.get('camera')!=='1';
+   const checks={
+     'game.js':()=>typeof window.DartGame?.play==='function',
+     'score.js':()=>typeof window.Scoreboard?.locked==='function',
+     'fusion.js':()=>typeof window.DartFusion==='function',
+     'duo.js':()=>!screen||typeof window.DuoDarts?.disconnect==='function',
+     'phone.js':()=>typeof window.FrogPhone?.receiver==='function',
+     'camera.js':()=>mode.get('score')==='1'||(screen?
+       ['A','B'].every(id=>typeof window.DartCameras?.[id]?.setStream==='function'):
+       typeof window.makePhoneCamera==='function')
+   };
+   const recoveryKey='cf-start-retry-23.3';
+   let recovery=false;
+   try{recovery=Date.now()-Number(sessionStorage.getItem(recoveryKey))<60000}catch{}
+   function failedStart(file){
+     if(!recovery){
+       try{
+         sessionStorage.setItem(recoveryKey,String(Date.now()));
+         if(sessionStorage.getItem(recoveryKey)){location.reload();return}
+       }catch{}
+     }
+     $('gate').querySelector('h1').textContent='Start unvollständig';
+     show('Fehler beim Start von '+file+' · v23.3. Bitte die App neu laden.',false);
+     $('retry').textContent='App neu laden';
+     $('retry').onclick=()=>location.reload();
+   }
    function load(i,retry=false){
      if(ending)return;
-     if(i===scripts.length){document.documentElement.classList.remove('locked');return}
+     if(i===scripts.length){try{sessionStorage.removeItem(recoveryKey)}catch{}document.documentElement.classList.remove('locked');return}
      const url=new URL(scripts[i].dataset.app,document.baseURI);
      const file=url.pathname.split('/').pop();
-     if(retry)url.searchParams.set('retry',Date.now());
+     if(retry||recovery)url.searchParams.set('retry',Date.now());
      const script=document.createElement('script');
      script.async=false;script.src=url.href;
-     script.onload=()=>load(i+1);
+     script.onload=()=>{
+       if(ending)return;
+       if(checks[file]&&!checks[file]()){
+         // Only retry modules that can be evaluated twice without re-declaring globals.
+         if(!retry&&['duo.js','fusion.js','phone.js','game.js'].includes(file)){
+           setTimeout(()=>load(i,true),350);return;
+         }
+         failedStart(file);return;
+       }
+       load(i+1);
+     };
      script.onerror=()=>{
        script.remove();
        if(ending)return;
@@ -91,3 +128,4 @@
  window.addEventListener('storage',e=>{if(e.key===storage||e.key===null)location.reload()});
  check();
 })();
+
