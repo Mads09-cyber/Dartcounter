@@ -55,9 +55,14 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    submitDart(value);
  }
  for(let n=1;n<=20;n++)fields.append(btn(String(n),()=>book(multi+n)));
- special.append(btn('25',()=>book('25')),btn('Bull',()=>book('Bull')),$('miss'));
- $('miss').textContent='0 · Fehlwurf';$('miss').type='button';$('miss').onclick=()=>book('0');
- pad.append(multipliers,fields,special);input.append(pad);
+ // Keep the original element: inserting it into a detached pad removes it from document.getElementById.
+ const miss=$('miss');
+ miss.type='button';
+ miss.textContent='0 · Fehlwurf';
+ miss.onclick=()=>book('0');
+ pad.append(multipliers,fields,special);
+ input.append(pad);
+ special.append(btn('25',()=>book('25')),btn('Bull',()=>book('Bull')),miss);
  chooseMultiplier('S');
  window.openEntry=()=>{
    const hub=window.DuoDarts;
