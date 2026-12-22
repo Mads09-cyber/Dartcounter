@@ -1,6 +1,7 @@
 'use strict';
 if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!window.DuoDarts){
   (function initializeDuo(){
+  try{window.dartCameraCount=localStorage.getItem('cf-camera-count')==='1'?1:2;}catch{window.dartCameraCount=2;}
   const streams=new Map(), clears=new Map();
   const unbooked=[];
   let testing=false,generation=0,active=[],finished=false,knockout=null;
@@ -246,12 +247,14 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
       reset();testing=on;window.dispatchEvent(new Event('camera-test-change'));return true;
     },
     feed(id,ready){
+      if(id==='B'&&window.dartCameraCount===1)return false;
       const at=now();
       const readyAt=ready?at:streams.get(id)?.readyAt??-Infinity;
       streams.set(id,{ready,at,readyAt});
       if(!ready)clears.delete(id);
     },
     hit(id,hit){
+      if(id==='B'&&window.dartCameraCount===1)return false;
       if(board.botTurn||hit.turn!==turn()||(!testing&&(board.missingDarts||reviewRequested)))return;
       clears.delete(id);
       update();
@@ -264,6 +267,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
       fusion.submit(reading,now());
     },
     knock(id,event){
+      if(id==='B'&&window.dartCameraCount===1)return false;
       if(event.turn!==turn())return false;
       if(testing){
         window.dispatchEvent(new CustomEvent('camera-trial',{detail:'Kamera '+id+' · Dart verschwunden'}));
@@ -289,6 +293,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     },
     occupied(id){clears.delete(id);},
     clear(id,removed=false,observedTurn=turn()){
+      if(id==='B'&&window.dartCameraCount===1)return false;
       if(observedTurn!==turn())return;
       const firstRemoval=removed&&!clears.get(id)?.removed;
       clears.set(id,{turn:observedTurn,removed:removed||removedByHand.has(id),at:now()});
@@ -323,3 +328,4 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   setInterval(()=>{update();fusion.flush(now());advance();},80);
   })();
 }
+

@@ -302,7 +302,9 @@ function display(){
       tell('Link kopiert. Öffne ihn auf dem Kamerahandy.');
     });
   }
+  let lastList=[];
   function render(cameras){
+    lastList=cameras;
     const state=JSON.stringify(cameras.map(({id,slot,name,approved,ready})=>[id,slot,name,approved,ready]))+
       String([...peers.values()].map(peer=>peer.pc.connectionState));
     if(slotState===state)return;
@@ -313,6 +315,7 @@ function display(){
       container.append(el);
     }
     for(const slot of ['A','B']){
+      if(slot==='B'&&window.dartCameraCount===1)continue;
       const group=document.createElement('section'), label=document.createElement('p');
       const current=cameras.find(item=>item.slot===slot&&item.approved);
       const pending=cameras.find(item=>item.slot===slot&&!item.approved);
@@ -405,15 +408,23 @@ function display(){
         if(!cameras.some(item=>item.approved&&item.slot===slot&&item.id===peers.get(slot)?.camera.id))drop(slot);
       }
       render(cameras);
-      const attempts=await Promise.allSettled(cameras.filter(camera=>camera.approved&&camera.ready).map(connect));
+      const attempts=await Promise.allSettled(cameras.filter(camera=>camera.approved&&camera.ready&&(camera.slot==='A'||window.dartCameraCount!==1)).map(connect));
       for(const attempt of attempts)if(attempt.status==='rejected'&&attempt.reason?.status!==409)tell(attempt.reason?.message||'Verbindung fehlgeschlagen.');
     }catch(error){
       if(owner===displayOwner&&!expired&&++burst===2)tell('Verbindungsdienst vorübergehend nicht erreichbar. Erneuter Versuch läuft.');
     }finally{busy=false;}
   }
+  window.addEventListener('camera-count',()=>{
+    if(window.dartCameraCount===1){
+      drop('B');
+      if(byId('pairing-code').textContent.startsWith('Kamera B'))byId('pairing-invite').hidden=true;
+    }
+    slotState='';render(lastList);poll();
+  });
   render([]);
   setInterval(poll,850);
   poll();
 }
 if(senderMode)sender();else display();
 }
+

@@ -145,6 +145,28 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  pair.append(make('summary','Handy koppeln'),pairing);
  q('.duo-previews').before(wizard,slots,pair);
  let step=0;
+ const counts=make('div',undefined,'actions'), shortcuts=make('div',undefined,'actions');
+ wizard.before(counts);slots.after(shortcuts);
+ const hint=pairing.querySelector('p.muted'),dualHint=hint.textContent;
+ function setCount(n){
+   const changed=window.dartCameraCount!==n;
+   window.dartCameraCount=n;
+   try{localStorage.setItem('cf-camera-count',String(n))}catch{}
+   counts.querySelectorAll('button').forEach((el,k)=>el.setAttribute('aria-pressed',String(n===k+1)));
+   slots.hidden=n===1; shortcuts.children[1].hidden=n===1;
+   hint.textContent=n===1?'Kamera A auf die freie Scheibe richten. Eine Kamera genügt.':dualHint;
+   if(n===1)slot(0);
+   if(changed){
+     window.dispatchEvent(new Event('camera-count'));
+     if(n===1)window.DartCameras.B.disableSlot();
+     choose(0);pair.open=true;
+   }
+ }
+ for(const n of [1,2])counts.append(btn(n===1?'1 Kamera':'2 Kameras',()=>setCount(n)));
+ for(const i of [0,1])shortcuts.append(btn('Kamera '+(i?'B':'A')+' kalibrieren',()=>{
+   slot(i);choose(2);
+   $(i?'b-camera-panel':'camera-panel').scrollIntoView({block:'nearest'});
+ },'primary'));
  function choose(i){
    cams.dataset.step=step=i;
    if(i===3)startTest();else stopTest();
@@ -154,13 +176,14 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    next.hidden=i===3;
  }
  function slot(i){
+   if(window.dartCameraCount===1)i=0;
    $('camera-panel').hidden=i===1;$('b-camera-panel').hidden=!i;
    [...slots.children].forEach((el,k)=>el.setAttribute('aria-pressed',k===i))
  }
  const next=btn('Weiter →',()=>step===3?route('match'):choose(step+1),'primary');
  ['Verbinden','Ausrichten','Kalibrieren','Erkennung testen'].forEach((name,i)=>wizard.append(btn((i+1)+'   '+name,()=>choose(i))));
  ['','b-'].forEach((prefix,i)=>{
-   slots.append(btn(i?'Kamera B · optional':'Kamera A',()=>slot(i)));
+   slots.append(btn(i?'Kamera B':'Kamera A',()=>slot(i)));
    const panel=$(prefix+'camera-panel'),expert=make('details'),diag=$(prefix+'slot-caption').nextElementSibling;
    expert.append(make('summary','Diagnose & Experteneinstellungen'),diag,...panel.querySelectorAll('.camera-guide label'));
    panel.append(expert);
@@ -211,6 +234,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  }
  const testArea=make('div',undefined,'test-area');testArea.append(test,output);
  window.addEventListener('board-calibrated',e=>{
+   if(e.detail==='B'&&window.dartCameraCount===1)return;
    slot(e.detail==='B'?1:0);choose(3);
    wizard.scrollIntoView({block:'nearest'});
  });
@@ -221,7 +245,8 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    if(document.body.dataset.view!=='camera')stopTest();
    else if(step===3)startTest();
  }).observe(document.body,{attributes:true,attributeFilter:['data-view']});
- slots.after(testArea);cams.append(next);choose(0);slot(0);
+ slots.after(testArea);cams.append(next);choose(0);slot(0);setCount(window.dartCameraCount||2);
 })();
+
 
 

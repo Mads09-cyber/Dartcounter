@@ -827,7 +827,7 @@ byId('edit-board').onclick=()=>{
 byId('calibrate').onclick=()=>beginMarking();
 function beginMarking(){
   const direct=latestJPEG&&performance.now()-lastJPEG<1200&&(manualPreview||performance.now()-lastFresh>1200);
-  if(!direct&&(video.readyState<2||!video.videoWidth||!raw.width)){status('Starte zuerst die Kamera.');return;}
+  if(!direct&&(video.readyState<2||!video.videoWidth||!video.videoHeight)){status('Starte zuerst die Kamera.');return;}
   resetVision();modeAuto("manual");
   if(!direct){
     const nativeScale=Math.min(1,1920/Math.max(video.videoWidth,video.videoHeight));
@@ -1713,6 +1713,14 @@ if(phone){
   };
 }
 return {
+  disableSlot(){
+    if(id!=='B')return;
+    if(localStream&&!outgoingSender){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
+    peer?.close();peer=null;
+    this.disconnect(deviceKey);
+    hub.disconnect(id);
+    status('Kamera B deaktiviert');
+  },
   reconnecting(){
     remote.detach();
     analysisEpoch++;disposeWorker();
@@ -1745,5 +1753,6 @@ if(new URLSearchParams(location.search).get('camera')==='1'){
   window.DartCameras.B=createDartCamera('B');
 }
 }
+
 
 
