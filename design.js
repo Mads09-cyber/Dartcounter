@@ -50,7 +50,10 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    const b=btn(code+' · '+label,()=>chooseMultiplier(code));
    b.setAttribute('aria-label',label);multipliers.append(b);
  }
- function book(value){$('hit').value=value;$('manual').requestSubmit();}
+ function book(value){
+   if(!input.open)return;
+   submitDart(value);
+ }
  for(let n=1;n<=20;n++)fields.append(btn(String(n),()=>book(multi+n)));
  special.append(btn('25',()=>book('25')),btn('Bull',()=>book('Bull')),$('miss'));
  $('miss').textContent='0 · Fehlwurf';$('miss').type='button';$('miss').onclick=()=>book('0');
@@ -62,13 +65,14 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
      $('manual-clear-feedback').textContent='Offene Kameratreffer werden erst nach der Aufnahme geprüft.';
      return;
    }
+   if(!selected)$('hit').value='';
    more.close();renderEntry();chooseMultiplier('S');
    // The dialog contains no writable field. Focus stays on its own keypad.
    if(!input.open)input.showModal();
    multipliers.firstChild.focus({preventScroll:true});
  };
  $('cancel-edit').addEventListener('click',()=>input.close());
- input.onclose=()=>{$('cancel-edit').click();chooseMultiplier('S')};
+ input.onclose=()=>{if(input.open)return;$('cancel-edit').click();chooseMultiplier('S')};
  function paint(){
    const hits=game.hits.map(h=>({...h,position:actions.find(a=>a.id===h.id)?.position}));
    const targetBoard=config.mode==='segment'||config.mode==='football';

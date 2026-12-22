@@ -183,18 +183,16 @@ function renderQueuedVisit(hub){
   const queued=hub?.queued||[];
   if(!queued.length){
     updateVisitMessage();
-    const shown=game.live||game.rows.at(-1);
+    const shown=game.live;
     byId('review-status').hidden=(Boolean(game.live)&&!locked()&&!missingDarts)||!shown?.hits?.some(awaitingReview);
   }
   // A checkpoint is also called for a queued throw, without a score-render.
   // Refresh only the visit chips; scores/averages remain confirmed values.
-  const prev=game.rows.at(-1),shown=queued.length?game.live:game.live||prev;
+  const shown=game.live;
   const hits=queued.length?game.hits:shown?.hits||[];
-  const current=queued.length>0||Boolean(game.live);
-  byId('visit-label').textContent=(current?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+
-    (current?config.names[game.player]:shown?config.names[shown.player]:'');
+  byId('visit-label').textContent='Aufnahme · '+config.names[game.player];
   byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>{
-    if(hits[i])return chip(hits[i],current);
+    if(hits[i])return chip(hits[i],true);
     const q=queued[i-hits.length];
     if(!q)return make('span','–','dart empty');
     const el=make(q.uncertain?'button':'span',undefined,'dart queued'+(q.uncertain?' needs-review':''));
@@ -242,11 +240,12 @@ function refreshPending(){
   if(knock&&reviewing)byId('knockout-title').textContent='Dart '+knock.index+' · möglicher herausgefallener Dart';
   else byId('knockout-feedback').textContent='';
   if(!reviewing||!pending){
+    byId('pending-options').replaceChildren();
     byId('pending-feedback').textContent='';
     return;
   }
   byId('pending-title').textContent='Dart '+pending.index+' prüfen · '+(pending.missing?'Treffer fehlt':pending.label==='0'?'Möglicher Fehlwurf':'Feld unklar');
-  const options=pending.odds.filter(({share})=>share>=.01);
+  const options=(Array.isArray(pending.odds)?pending.odds:[]).filter(o=>o&&o.share>=.01&&DartGame.parseHit(o.label));
   if(pending.personal)options.sort((a,b)=>Number(b.label===pending.personal)-Number(a.label===pending.personal));
   const estimate=byId('pending-estimate');
   estimate.hidden=!options.length;
@@ -341,13 +340,13 @@ function render(){
   if(readOnly)return;
   byId('arena-title').textContent=practice|| (football?'Fußball-Darts':training?'Segmenttraining':'Live-Match');
   const previousVisit=game.rows.at(-1);
-  const shown=game.live||previousVisit;
+  const shown=game.live;
   byId('visit-label').textContent=(game.live?'Aufnahme · ':shown?'Letzte Aufnahme · ':'Aufnahme')+(shown?config.names[shown.player]:'');
   const shownHits=shown?.hits||[];
   const current=Boolean(game.live);
   byId('review-status').hidden=(current&&!locked()&&!missingDarts)||!shownHits.some(awaitingReview);
   // Visit chips (including unconfirmed camera slots) are rendered by refreshPending.
-  const previousNeedsReview=current&&Boolean(previousVisit?.hits.some(awaitingReview));
+  const previousNeedsReview=Boolean(previousVisit?.hits.some(awaitingReview));
   byId('previous-review').hidden=!previousNeedsReview;
   byId('previous-darts').replaceChildren(...(previousNeedsReview?previousVisit.hits.map(hit=>chip(hit)):[]));
   byId('visit-total').textContent=shown?.points||0;
@@ -427,8 +426,10 @@ byId('knockout-fell').onclick=()=>resolveKnockout('0');
 byId('knockout-removed').onclick=()=>resolveKnockout(null);
 byId('knockout-pick').onclick=reviewEntry;
 byId('manual').onsubmit=event=>{
-  event.preventDefault();
-  const field=byId('hit'), hit=DartGame.parseHit(field.value);
+  event.preventDefault();submitDart(byId('hit').value);
+};
+function submitDart(value){
+  const field=byId('hit'), hit=DartGame.parseHit(value);
   if(!hit){entryStatus('Gültig sind z. B. T20, D16, 20, 25, Bull oder 0.');return;}
   if(selected){
     const corrected=actions.map(action=>{
@@ -453,7 +454,7 @@ byId('accept-model-tip').onclick=()=>{
   const target=actions.find(action=>action.id===selected);
   if(!target||!awaitingReview(target)||!target.detection.modelLabel)return;
   byId('hit').value=target.detection.modelLabel;
-  byId('manual').requestSubmit();
+  submitDart(byId('hit').value);
 };
 byId('miss').onclick=()=>add('0');
 byId('missing-hit').onclick=()=>{
@@ -532,7 +533,7 @@ function startPractice(nextConfig){
   actions=[];undoStack=[];selected=null;missingDarts=false;revision++;game=DartGame.play(config,actions);
   byId('training-status').textContent='';
   byId('hit').value='';
-  persist();render();publish('start');
+  prepareMatch();persist();render();publish('start');
   window.dispatchEvent(new Event('manual-advance'));
   window.dispatchEvent(new CustomEvent('app-route',{detail:'match'}));
 }
@@ -610,8 +611,25 @@ function settings(){
   byId('in-rule').value=config.doubleIn?'double':'straight';
   byId('out-rule').value=config.doubleOut?'double':'straight';
 }
+function prepareMatch(){
+  const editor=byId('input-sheet');
+  if(editor?.open)editor.close();
+  byId('restart-check').hidden=true;
+  byId('shot-target').value='';
+  if(window.DuoDarts?.testing)window.DuoDarts.test(false);
+  else window.DuoDarts?.reset();
+}
+const restartCheck=byId('restart-check');
+byId('restart-no').onclick=()=>restartCheck.hidden=true;
+byId('settings').addEventListener('input',()=>restartCheck.hidden=true);
+byId('restart-ok').onclick=()=>{
+  if(!restartCheck.hidden&&byId('settings').reportValidity())startConfiguredMatch(true);
+};
 byId('settings').onsubmit=event=>{
   event.preventDefault();
+  startConfiguredMatch(false);
+};
+function startConfiguredMatch(confirmed){
   const names=byId('names').value.split('\n').map(name=>name.trim().slice(0,30)).filter(Boolean);
   const setupStatus=byId('settings-status');
   const bot=Number(byId('bot').value)||0;
@@ -626,13 +644,17 @@ byId('settings').onsubmit=event=>{
     byId('format').focus();
     return;
   }
-  if(actions.length && !confirm('Laufendes Match zurücksetzen und neu starten?'))return;
+  if(!confirmed&&(actions.length||window.DuoDarts?.hasUnresolved)){
+    restartCheck.hidden=false;
+    restartCheck.scrollIntoView?.({block:'nearest'});
+    return;
+  }
   const format=byId('format').value, count=Number(byId('legs').value);
   config={names,bot,start:Number(byId('start').value),format,legs:format==='best'?(count+1)/2:count,sets:Number(byId('sets').value),
     doubleIn:byId('in-rule').value==='double',doubleOut:byId('out-rule').value==='double'};
   actions=[];undoStack=[];selected=null;missingDarts=false;byId('hit').value='';byId('shot-target').value='';game=DartGame.play(config,actions);revision++;
   entryStatus('Neues Match gestartet.');
-  persist();render();publish('start');
+  prepareMatch();persist();render();publish('start');
   window.dispatchEvent(new Event('manual-advance'));
   window.dispatchEvent(new CustomEvent('app-route',{detail:'match'}));
 };

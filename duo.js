@@ -128,8 +128,8 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
       if(manualCleared||observations?.some(r=>r.removed))board.setMissingDarts(true);
       return;
     }
+    if(byId('input-sheet')?.open)return;
     if(board.game.winner!==null){
-      if(byId('input-sheet')?.open)return;
       finished=true;
       window.dispatchEvent(new Event('camera-match-cleared'));
     }else if(board.advance(true))reset();
@@ -303,7 +303,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   };
   try{
     const saved=JSON.parse(localStorage.getItem(pendingKey)||'null');
-    if(saved&&saved.turn===DartGame.key(board.game)&&saved.last===board.actions.at(-1)?.id&&
+    if(saved&&Array.isArray(saved.queue)&&saved.queue.every(x=>x&&x.meta&&(x.kind==='missing'||Array.isArray(x.meta.readings))&&(x.confirmation||DartGame.parseHit(x.label)))&&saved.turn===DartGame.key(board.game)&&saved.last===board.actions.at(-1)?.id&&
       saved.length===board.actions.length&&JSON.stringify(saved.config)===JSON.stringify(board.game.config)&&
       !board.locked()&&saved.queue.length+board.game.hits.length<=3){
       unbooked.push(...saved.queue);
