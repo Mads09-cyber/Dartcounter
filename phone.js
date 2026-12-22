@@ -35,6 +35,10 @@ window.FrogPhone=(()=>{
      get watchClear(){return !!(ctx.watchClear??ctx.locked);},get hold(){return !!ctx.hold;},
      locked:()=>!!ctx.locked,turn:()=>ctx.turn,
      hit(_,hit){
+       if(hit.bounce){
+         post('bounce',{shotId:hit.shotId,point:hit.point,elapsed:Math.max(0,now()-hit.start)});
+         return;
+       }
        post('hit',{cloud:hit.cloud,patch:ctx.learning?hit.patch:undefined,evidence:hit.evidence,shotId:hit.shotId,point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
          confirmation:hit.confirmation,odds:hit.odds,
          elapsed:Math.max(0,now()-hit.start)});
@@ -178,6 +182,14 @@ window.FrogPhone=(()=>{
          api.mark(null);sync();
        }
        return;
+     }
+     if(m.type==='bounce'){
+       if(!ready||!validShotId(m.shotId)||!Array.isArray(m.point)||m.point.length!==2||
+          !m.point.every(Number.isFinite)||Math.hypot(...m.point)>172||!Number.isFinite(m.elapsed)||
+          m.elapsed<0||m.elapsed>1200)return;
+       hub.hit(id,{turn:m.turn,shotId:m.shotId,start:now()-m.elapsed,bounce:true,label:'0',
+         point:m.point,error:3,review:'Abpraller',confirmation:false,odds:[]});
+       api.mark(null);sync();return;
      }
      if(m.type!=='hit'||!ready||!Array.isArray(m.point)||m.point.length!==2||
        !m.point.every(Number.isFinite)||Math.hypot(...m.point)>190||!Number.isFinite(m.error)||!Number.isFinite(m.elapsed))return;

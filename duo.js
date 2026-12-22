@@ -10,6 +10,8 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   const reviewReady=()=>unbooked.length>0&&(reviewRequested||count()>=3);
   // Compare the same unrounded field shares as the review panel, after camera fusion.
   function decide(picked,odds,conflict=false){
+    if(picked.bounce&&picked.label==='0'&&!conflict&&!picked.confirmation)
+      return {label:'0',confirmation:false,yellow:true,bounce:true};
     const choices=(Array.isArray(odds)?odds:[]).filter(o=>o&&Number.isFinite(o.share)&&
       o.share>=0&&o.share<=1&&DartGame.parseHit(o.label)).sort((a,b)=>b.share-a.share);
     const top=choices[0];
@@ -26,6 +28,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   function mark(meta,decision){
     if(!decision.yellow)return;
     meta.autoYellow=true;
+    if(decision.bounce){meta.reason='Abpraller · als Fehlwurf gewertet';return;}
     meta.reason='Automatisch gebucht · '+(decision.share*100).toLocaleString('de-DE',{maximumFractionDigits:2})+' % Feldanteil';
   }
   function combinedOdds(readings){

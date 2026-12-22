@@ -952,13 +952,13 @@ byId('direction').addEventListener('change',save);
 sensitivity.addEventListener('change',save);
 let deepAttempt=null;
 function setReference(image, refineCalibration=true){
-  deepAttempt=null;deepDarts.start();
+  endSearch();deepDarts.start();
   empty=image;reference=image;tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
   if(window.BoardRegistration){
     if(refineCalibration){
       const refined=window.BoardRegistration.refine(fit,image,raw.width,raw.height);
       transform=refined.map;inverse=refined.project;
-      boardInfo=describeBoard()+(refined.count?' · '+refined.count+'/40 Ringabschnitte vermessen':' · Markierungen aktiv');
+      boardInfo=describeBoard()+(refined.count?' · '+refined.count+'/40 Farbfelder vermessen':' · Markierungen aktiv');
     }
     stabilize=window.BoardRegistration.tracker(image,raw.width,raw.height,measuredPixels);
   }
@@ -1204,23 +1204,38 @@ function watchForFall(image,threshold,w,turn,broadMotion){
   detectStatus('Dart erfasst · Prüfung nach Aufnahme',hub.hold?'review':'hit');
   return true;
 }
-let checkingSince=null;
-async function observe(image,w,h,epoch){
+// A throw search has a fixed lifetime. Never let a flickering contour keep
+// refreshing the same attempt, or overwrite the last accepted board image.
+let rebound=null;
+function endSearch(){
+  candidate=null;deepAttempt=null;motionWindow=0;shotTurn=null;rebound=null;
+}
+function impactSample(shape,image,w,h,changeCount){
+  if(shape.partial||shape.shaftOnly||shape.recovered||shape.length<22||shape.frontWidth<1.5||
+    shape.pixels.length<40||shape.length<3*shape.width||changeCount>shape.pixels.length*4||
+    performance.now()-recentHand<900)return null;
+  const point=transform(...shape.point);
+  if(!Number.isFinite(Math.hypot(...point))||Math.hypot(...point)>172)return null;
+  if(window.DartEventModel?.evaluate(reference,image,w,h,shape.point)?.bin!==2)return null;
+  const dart=sampleDart(shape,image,point,reference);
+  if(dart.pixels.filter(([,signal])=>signal>=60).length<20)return null;
+  return dart;
+}
+function possibleBounce(image,delta,threshold,now){
+  const dart=candidate?.impact;
+  if(!dart||candidate.length<2||now-onset>650||now-recentHand<900||
+    delta>Math.max(threshold,Math.floor(dart.pixels.length*.2)))return false;
+  const shift=brightnessOffset(image,empty);
+  if(dartGone(dart,image,shift)!==true||tracked.some(t=>dartGone(t,image,shift)!==false))return false;
+  rebound={dart,reference,turn:shotTurn,at:now,start:onset};
+  candidate=null;deepAttempt=null;
+  return true;
+}
+async function observe(image,w,h,epoch) {
   try{
     await processObservation(image,w,h,epoch);
   }finally{
-    if(epoch===analysisEpoch){
-      const checking=cameraState.textContent==='Treffer wird geprüft';
-      if(!checking)checkingSince=null;
-      else {
-        checkingSince??=performance.now();
-        if(!candidate||!motionWindow||performance.now()-checkingSince>1500){
-          candidate=null;
-          checkingSince=null;
-          detectStatus('Erkennung bereit','ready');
-        }
-      }
-    }
+    if(epoch===analysisEpoch&&!motionWindow)endSearch();
   }
 }
 async function processObservation(image,w,h,epoch) {
@@ -1236,6 +1251,7 @@ async function processObservation(image,w,h,epoch) {
   }
   const observationTurn=hub.turn();
   if(observationTurn!==clearTurn){
+    endSearch();
     clearTurn=observationTurn;
     clearFrames=0;clearConfirmed=false;removedThisTurn=false;
     fallHistory=[];loss=null;recentHand=lastFallFrame=-Infinity;
@@ -1247,18 +1263,15 @@ async function processObservation(image,w,h,epoch) {
   const still=difference(image,previous,threshold,null,illumination);
   const motionThreshold=tracked.length?Math.max(6,Math.floor(minPixels*.3)):
     Math.max(8,Math.floor(minPixels*.55));
+  const frameTime=performance.now();
+  if(!motionWindow||frameTime-onset>1300||shotTurn!==observationTurn)endSearch();
   if(still>=motionThreshold){
-    // A missed change must not lend its old timestamp to a new throw.
-    if(!motionWindow||(motionWindow<=18&&performance.now()-onset>440)){
-      candidate=null;onset=performance.now();shotTurn=hub.turn();
-    }
-    motionWindow=22;
-  }
-  else if(motionWindow)motionWindow--;
+    if(!motionWindow){onset=frameTime;shotTurn=observationTurn;motionWindow=18;}
+  }else if(motionWindow)motionWindow--;
   // Coherent motion blocks the shape search while hands obscure the board.
   const broadMotion=still>measuredPixels.length*.012 &&
     areaInMotion(image,previous,illumination,Math.max(45,threshold+12),.008);
-  if(broadMotion)recentHand=performance.now();
+  if(broadMotion){recentHand=frameTime;rebound=null;deepAttempt=null;}
   quiet=broadMotion?0:quiet+1;
   movingFrames=quiet===0?movingFrames+1:0;
   if(movingFrames===10)detectStatus('Große Bildänderung · Blick auf die Scheibe freihalten','checking');
@@ -1268,7 +1281,9 @@ async function processObservation(image,w,h,epoch) {
     return;
   }
   const watchClear=hub.watchClear??(!hub.testing&&turnLocked());
-  if(tracked.length||awaitingClear||rearmRequested||watchClear){
+  // A bounce can be the only recorded dart. A bare board in that case
+  // is not a removal and must not interrupt the next impact check.
+  if(tracked.length||awaitingClear||rearmRequested||(watchClear&&(!motionWindow||hub.hold||turnLocked()))){
     const now=performance.now();
     const reportDue=!clearConfirmed||now-lastClearReport>=480;
     if(!reportDue&&still<motionThreshold&&!motionWindow&&!rearmRequested)return;
@@ -1281,7 +1296,7 @@ async function processObservation(image,w,h,epoch) {
         if(!clearFrames++)clearSince=now;
         if(clearFrames<5||now-clearSince<(takingReference?650:480))return;
         removedThisTurn||=tracked.length>0;
-        setReference(image,false);
+        setReference(image,takingReference);
         clearConfirmed=true;
         hub.feed(id,true);
         detectStatus('Scheibe frei · Erkennung bereit','ready');
@@ -1310,7 +1325,7 @@ async function processObservation(image,w,h,epoch) {
   // Check a likely impact-related disappearance only after giving an empty
   // board priority. Hand removal must not create a new zero.
   if(watchForFall(image,threshold,w,observationTurn,broadMotion))return;
-  if((!hub.testing&&(turnLocked()||hub.hold)) || !motionWindow){candidate=null;return;}
+  if((!hub.testing&&(turnLocked()||hub.hold)) || !motionWindow){endSearch();return;}
   if(shotTurn!==hub.turn()){candidate=null;motionWindow=0;return;}
   if(changed?.length!==w*h||novel?.length!==w*h){
     changed=new Uint8Array(w*h);
@@ -1330,7 +1345,25 @@ async function processObservation(image,w,h,epoch) {
       count=difference(image,reference,threshold,changed,referenceShift);
     }
   }
-  if(count<(tracked.length?7:minPixels)){candidate=null;return;}
+  const floor=tracked.length?7:minPixels;
+  if(rebound){
+    const rb=rebound;rebound=null;
+    if(rb.reference===reference&&rb.turn===observationTurn&&frameTime-rb.at<=350&&
+       still<motionThreshold&&count<floor&&dartGone(rb.dart,image,brightnessOffset(image,empty))===true){
+      endSearch();
+      hub.hit(id,{shotId:crypto.randomUUID(),turn:rb.turn,start:rb.start,bounce:true,label:'0',
+        point:rb.dart.boardPoint,error:3,review:'Abpraller',confirmation:false,odds:[]});
+      lastPoint=null;
+      detectStatus('Abpraller · 0 Punkte','hit');
+      return;
+    }
+    // A second impact during the return check is a new throw, with no cooldown.
+    onset=frameTime;shotTurn=observationTurn;motionWindow=18;
+  }
+  if(count<floor){
+    if(!possibleBounce(image,count,floor,frameTime))endSearch();
+    return;
+  }
   if(count>w*h*.045){
     detectStatus('Große Bildänderung. Prüfe Licht und Kameraposition. Bei Bedarf unter Diagnose die Referenz erneuern.');
     candidate=null;return;
@@ -1378,20 +1411,35 @@ async function processObservation(image,w,h,epoch) {
   workerRetry=0;
   const shape=result.shape;
   if(!shape){
-    candidate=null;
-    if(motionWindow===1)detectStatus('Spitze unklar · nach Aufnahme prüfen','hit');
+    if(possibleBounce(image,count,floor,frameTime))return;
+    candidate=null;deepAttempt=null;
+    if(still<motionThreshold&&frameTime-onset>=360)endSearch();
     return;
   }
   const point=shape.point;
   if(candidate?.axis&&candidate.axis[0]*shape.axis[0]+candidate.axis[1]*shape.axis[1]<.93)candidate=null;
   if(candidate && Math.hypot(candidate[0][0]-point[0],candidate[0][1]-point[1])<=(shape.partial?3:5))candidate.push(point);
-  else candidate=[point];
+  else {
+    // When a real tip follows an older noise window it needs a full sample sequence.
+    if(frameTime-onset>440&&still>=motionThreshold)onset=frameTime;
+    candidate=[point];candidate.since=frameTime;
+  }
   candidate.axis=shape.axis;
   if(candidate.length===1){
     const prediction=deepDarts.predict(actualImage,w,h,inverse);
     deepAttempt=prediction?{prediction,candidate,reference,turn:shotTurn}:null;
   }
-  if(candidate.length<(robust||shape.partial?4:3)){detectStatus('Treffer wird geprüft','checking');return;}
+  // A transient shape does not put the scoreboard in review mode.
+  if(candidate.length<(robust||shape.partial?4:3)||frameTime-candidate.since<230){
+    const impact=impactSample(shape,image,w,h,count);
+    if(candidate.length===1)candidate.firstImpact=impact;
+    else {
+      const first=candidate.firstImpact;
+      candidate.impact=first&&impact&&Math.hypot(first.point[0]-point[0],first.point[1]-point[1])<=2&&
+        Math.abs(first.length-impact.length)<=first.length*.20?impact:null;
+    }
+    return;
+  }
   const median=axis=>candidate.map(p=>p[axis]).sort((a,b)=>a-b)[Math.floor(candidate.length/2)];
   const stable=[median(0),median(1)];
   const measuredPoint=transform(...stable);
@@ -1445,7 +1493,7 @@ async function processObservation(image,w,h,epoch) {
   if(darker>shape.pixels.length*.9&&achromatic>shape.pixels.length*.85&&peak<Math.max(45,threshold*2)){
     candidate=null;
     motionWindow=0;
-    detectStatus('Schatten erkannt · kein Wurf gebucht','review');
+    detectStatus('Erkennung bereit','ready');
     return;
   }
   // Only a stable, newly observed dart can be scored. A neural prediction
@@ -1454,11 +1502,22 @@ async function processObservation(image,w,h,epoch) {
   const pending=deepAttempt;deepAttempt=null;
   if(pending&&pending.candidate===candidate&&pending.reference===reference&&pending.turn===shotTurn){
     let timeout;
-    const found=await Promise.race([pending.prediction,new Promise(ok=>{timeout=setTimeout(()=>ok(null),1100)})]);
+    const waitedAt=performance.now();
+    const found=await Promise.race([pending.prediction,new Promise(ok=>{timeout=setTimeout(()=>ok(null),220)})]);
     clearTimeout(timeout);
     if(epoch!==analysisEpoch||shotTurn!==hub.turn()||pending.turn!==shotTurn||
         pending.reference!==reference||pending.candidate!==candidate||!transform||analysisPaused||
         awaitingClear||(!hub.testing&&(turnLocked()||hub.hold)))return;
+    // On a slow device the dart may have bounced during inference.
+    if(performance.now()-waitedAt>75&&video.readyState>=2){
+      pixels.drawImage(video,0,0,w,h);
+      const latest=pixels.getImageData(0,0,w,h).data;
+      if(stabilize)stabilize(latest);
+      const probe=sampleDart(shape,image,boardPoint,reference);
+      if(dartGone(probe,latest,brightnessOffset(latest,empty))===true){
+        endSearch();return;
+      }
+    }
     const detection=deepDarts.match(found,measuredPoint,tracked);
     if(detection){
       deepObservation=detection;
