@@ -173,9 +173,24 @@ const polar=(i,r)=>[200+r*Math.sin(i*Math.PI/10),200-r*Math.cos(i*Math.PI/10)].m
 function wedge(i,r,R){
  return 'M'+polar(i-.5,r)+'L'+polar(i-.5,R)+'A'+R+' '+R+' 0 0 1 '+polar(i+.5,R)+'L'+polar(i+.5,r)+'A'+r+' '+r+' 0 0 0 '+polar(i-.5,r)+'Z';
 }
+// One native button handles the entire board. Use viewport coordinates on both
+// sides so scrolling, zooming and devicePixelRatio do not change the sector.
+function sectorAt(el,x,y){
+ const rect=el.getBoundingClientRect();
+ const edge=Math.min(rect.width,rect.height);
+ if(!(edge>0)||!Number.isFinite(x)||!Number.isFinite(y))return null;
+ const dx=(x-rect.left-rect.width/2)*400/edge;
+ const dy=(y-rect.top-rect.height/2)*400/edge;
+ const r=Math.hypot(dx,dy);
+ if(r>200)return null;
+ if(r<=27)return 25;
+ return ring[(Math.round(Math.atan2(dx,-dy)*10/Math.PI)+20)%20];
+}
+let keypad=false;
 function board(placed,seen=new Set(),zone=[],setup=false,locked=false){
  const parts=placed.flat();
- return '<svg class="sea" viewBox="0 0 400 400" aria-label="Dartscheibe" role="group"><circle cx="200" cy="200" r="199" fill="#11171c"/>'+
+ const keys=[];
+ const svg='<svg class="sea" viewBox="0 0 400 400" aria-hidden="true" focusable="false"><circle cx="200" cy="200" r="199" fill="#11171c"/>'+
  ring.map((n,i)=>{
    const known=setup?parts.includes(n):seen.has(n),hot=zone?.includes(n)&&!known;
    const hit=known&&parts.includes(n);
@@ -183,10 +198,16 @@ function board(placed,seen=new Set(),zone=[],setup=false,locked=false){
    const fill=known?(setup?color(placer):hit?'#ff9651':'#359ee6'):hot?'#bdf856':i%2?'#ced5ce':'#252c30';
    const mark=known?(setup?'●':hit?'×':'≈'):hot?'?':'';
    const p=polar(i,178).split(' '),m=polar(i,74).split(' ');
-   return '<g '+(locked?'':'tabindex="0" role="button" data-n="'+n+'"')+' aria-label="'+n+' '+desc+'"><path d="'+wedge(i,27,198)+'" fill="transparent"/><path d="'+wedge(i,27,156)+'" fill="'+fill+'" stroke="#0c1419" stroke-width="1.5"/>'+
+   const keyState=known?(setup?'placed':hit?'hit':'water'):hot?'radar':'';
+   keys[n]='<button type="button" class="'+keyState+'" data-n="'+n+'" aria-label="'+n+' · '+desc+'" '+(locked?'disabled':'')+'>'+n+'</button>';
+   return '<g><path d="'+wedge(i,27,156)+'" fill="'+fill+'" stroke="#0c1419" stroke-width="1.5"/>'+
     [92,146].map(r=>'<path d="'+wedge(i,r,r+10)+'" fill="'+(known||hot?'#0c182244':i%2?'#2a9e77':'#d45651')+'"/>').join('')+
     '<text x="'+p[0]+'" y="'+p[1]+'" fill="'+(known||hot?fill:'#fff')+'">'+n+'</text><text x="'+m[0]+'" y="'+m[1]+'" fill="#0c1519">'+mark+'</text></g>';
- }).join('')+'<g '+(setup||locked?'':'role="button" tabindex="0" data-n="25" aria-label="Bull · Radar"')+'><circle cx="200" cy="200" r="27" fill="#278561" stroke="#111"/><circle cx="200" cy="200" r="12" fill="#e05b53"/></g></svg>';
+ }).join('')+'<circle cx="200" cy="200" r="27" fill="#278561" stroke="#111"/><circle cx="200" cy="200" r="12" fill="#e05b53"/></svg>';
+ const pad='<div class="fleetkeys" role="group" aria-label="Zahlenfeld">'+keys.join('')+'</div>';
+ const disc=locked?'<div class="fleetdisc">'+svg+'</div>':
+   '<button type="button" class="fleetdisc" data-act="aim" aria-label="Dartscheibe · Feld antippen oder mit Enter zum Zahlenfeld">'+svg+'</button>';
+ return '<div class="fleetpicker">'+(keypad?pad:disc)+btn('picker',keypad?'Scheibe anzeigen':'Zahlenfeld anzeigen','ghost')+'</div>';
 }
 function fleetCard(p,s){
  const seen=s.seen[1-p],active=p===player();
@@ -195,7 +216,7 @@ function fleetCard(p,s){
    return '<span aria-label="'+ships[i]+' · '+health+' von '+ship.length+'" style="opacity:'+(health?1:.53)+'"><svg viewBox="0 0 52 22" width="46" height="19" aria-hidden="true" fill="currentColor"><path d="'+['M1 12H51L43 20H8ZM9 11V7H16V2H24V7H34V9H46V11Z','M5 12H47L39 20H11ZM15 11V5H30V8H38V11Z','M9 10Q2 14 9 19H37Q49 15 37 10H27V4H32V1H23V10Z'][i]+'"/></svg><span>'+ship.map((_,j)=>'<i class="'+(j<health?'intact':'broken')+'"></i>').join('')+'</span></span>';
  }).join('')+'</div></div>';
 }
-const rules='<details><summary>So spielt ihr</summary><p>Versteckt nacheinander einen Kreuzer, einen Zerstörer und ein U-Boot. Tippt die erste Zahl an. Die weiteren Felder folgen im Uhrzeigersinn. Schiffe dürfen sich berühren, aber nicht überschneiden.</p><p>Blau beginnt. Werft abwechselnd je drei Darts. Die Scheibe zeigt eure bisherigen Schüsse auf den Gegner. Einfach, Doppel und Triple zählen gleich. Wasser, Wiederholungen und Fehlwürfe verbrauchen jeweils einen Dart.</p><p>25 und Bull zeigen drei grüne Felder mit mindestens einem ungetroffenen Schiffsteil. Der Hinweis verschwindet nach einem Treffer auf den letzten dort versteckten Teil oder wird beim nächsten Radar ersetzt. Wer alle sechs gegnerischen Felder trifft, gewinnt sofort.</p><p>Tippt auf ein Feld oder nutzt die bereits kalibrierten Kameras. Ein Fragezeichen klärt ihr nach dem dritten Dart. Zum Korrigieren einen Wurf und dann das richtige Feld antippen.</p></details>';
+const rules='<details><summary>So spielt ihr</summary><p>Versteckt nacheinander einen Kreuzer, einen Zerstörer und ein U-Boot. Tippt die erste Zahl an. Die weiteren Felder folgen im Uhrzeigersinn. Schiffe dürfen sich berühren, aber nicht überschneiden.</p><p>Blau beginnt. Werft abwechselnd je drei Darts. Die Scheibe zeigt eure bisherigen Schüsse auf den Gegner. Einfach, Doppel und Triple zählen gleich. Wasser, Wiederholungen und Fehlwürfe verbrauchen jeweils einen Dart.</p><p>25 und Bull zeigen drei grüne Felder mit mindestens einem ungetroffenen Schiffsteil. Der Hinweis verschwindet nach einem Treffer auf den letzten dort versteckten Teil oder wird beim nächsten Radar ersetzt. Wer alle sechs gegnerischen Felder trifft, gewinnt sofort.</p><p>Tippt direkt auf die Scheibe oder öffnet das Zahlenfeld. Die Kamera ist optional. Ein Fragezeichen klärt ihr nach dem dritten Dart. Zum Korrigieren einen Wurf und dann das richtige Feld antippen.</p></details>';
 function setupPage(){
  return '<div class="intro"><div class="badge">'+emblem+'</div><h2>Flotten aufstellen</h2><p>Versteckt eure Schiffe und trefft alle sechs gegnerischen Felder.</p><div class="pair">'+names.map((name,i)=>'<label style="color:'+color(i)+'">Flotte '+colors[i]+'<input id="cap'+i+'" maxlength="24" autocomplete="off" value="'+esc(name)+'"></label>').join('')+'</div><label class="check"><input type="checkbox" id="auto" '+(auto?'checked':'')+'> Kalibrierte Kameras verwenden</label><small class="cameras">'+camLabel()+'</small><div class="row">'+btn('place','Geheim platzieren','primary')+btn('random','Zufällig starten')+'</div>'+btn('preview','Ansager anhören','ghost')+rules+'</div>';
 }
@@ -206,8 +227,8 @@ function placePage(){
 }
 function matchPage(){
  const s=state(),p=player(),shots=s.events.at(-1),last=shots.at(-1),done=phase==='win',fix=editing>=0;
- const message=done?label(p)+' gewinnt!':fix?'Dart '+(editing+1)+' · Feld wählen':last?last.text:'Ziel wählen';
- const hint=done?'Alle drei Schiffe versenkt.':fix?'Tippe auf die Scheibe oder auf Fehlwurf.':full()?'Darts entfernen · danach wirft '+esc(names[1-p]):'Dart '+(shots.length+1)+' von 3 · '+label(p)+' wirft';
+ const message=done?label(p)+' gewinnt!':fix?'Dart '+(editing+1)+' · Feld wählen':last?last.text:'Feld antippen';
+ const hint=done?'Alle drei Schiffe versenkt.':fix?'Feld oder Fehlwurf antippen.':full()?'Darts entfernen · danach wirft '+esc(names[1-p]):'Dart '+(shots.length+1)+' von 3 · '+label(p)+' wirft';
  const zone=s.radar[p];
  return '<div class="layout">'+board(fleets[1-p],s.seen[p],zone,false,done||(!fix&&full()))+'<div class="side"><div class="pair">'+fleetCard(0,s)+fleetCard(1,s)+'</div><div class="feedback" aria-live="polite"><small>Runde '+Math.ceil(visits.length/2)+' · Ziel ist Flotte '+colors[1-p]+'</small><h2 class="'+(last?.kind||'')+'">'+message+'</h2><p>'+hint+'</p></div>'+
  '<div class="row">'+sizes.map((_,i)=>{const a=shots[i];return btn('edit'+i,a?((a.n===25?'Bull':a.n??'?')+'<small>'+({unknown:'Prüfen',hit:'Treffer',sunk:'Versenkt',water:'Wasser',miss:'Daneben',repeat:'Doppelt',radar:'Radar'}[a.kind])+'</small>'):'–','slot '+(a?.kind||'')+(i===editing?' focus':''),!a||done);}).join('')+'</div>'+
@@ -244,23 +265,28 @@ function cleanup(){
 }
 document.getElementById('choose-fleet').onclick=()=>{
  if(dlg.open||window.DuoDarts.testing)return;
- reset();auto=true;window.FleetInput=input;
+ reset();keypad=false;auto=true;window.FleetInput=input;
  render();dlg.showModal();timer=setInterval(tick,100);
 };
 dlg.addEventListener('close',()=>{if(!dlg.open)cleanup();});
 dlg.addEventListener('cancel',e=>{e.preventDefault();if(overlay){overlay=false;render();}else exit();});
-dlg.addEventListener('keydown',e=>{
- if(e.target.matches('[data-n]')&&['Enter',' '].includes(e.key)){
-   e.preventDefault();if(!e.repeat)e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));
- }
-});
 dlg.addEventListener('input',e=>{
  if(e.target.id==='auto'){auto=e.target.checked;tick();}
 });
 dlg.addEventListener('click',e=>{
- const el=e.target.closest('[data-act],[data-n]');
+ const el=e.target.closest('button');
  if(!el||el.disabled)return;
- const a=el.dataset.act,n=Number(el.dataset.n);
+ const a=el.dataset.act;
+ let n=Number(el.dataset.n);
+ if(a==='picker'||(a==='aim'&&e.detail===0&&!e.clientX&&!e.clientY)){
+   keypad=!keypad;render();
+   if(e.detail===0)($('.fleetkeys button:not(:disabled)')||$('button.fleetdisc')||$('[data-act="picker"]'))?.focus();
+   return;
+ }
+ if(a==='aim'){
+   n=sectorAt(el,e.clientX,e.clientY);
+   if(n===null||(phase==='place'&&n===25))return;
+ }
  if(a==='voice'){
    audio=!audio;el.textContent=audio?'Ton an':'Ton aus';
    if(!audio)stopVoice();else if(phase==='setup')say('Schiff getroffen!');
@@ -321,10 +347,15 @@ style.textContent=`
 #cf-fleet input:not([type=checkbox]){width:100%;margin-top:5px;color:white}
 #cf-fleet input[type=checkbox]{width:21px;height:21px;min-height:0;accent-color:var(--lime)}
 #cf-fleet .check{flex-direction:row;justify-content:center}
-#cf-fleet .sea{width:100%;max-width:calc(96dvh - 100px);display:block;margin:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-#cf-fleet .sea text{text-anchor:middle;dominant-baseline:central;font:700 22px system-ui;pointer-events:none}
-#cf-fleet .sea [data-n]{cursor:pointer;outline:none}
-#cf-fleet .sea [data-n]:focus-visible path,#cf-fleet .sea [data-n]:active path{stroke:var(--lime);stroke-width:3}
+#cf-fleet .fleetpicker{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;justify-items:center;gap:6px;min-width:0}
+#cf-fleet .fleetpicker .fleetdisc{display:block;width:100%;max-width:calc(96dvh - 146px);aspect-ratio:1;padding:0;border:0;border-radius:50%;background:transparent;touch-action:manipulation;user-select:none;-webkit-user-select:none;transform:none;transition:none;-webkit-tap-highlight-color:transparent}
+#cf-fleet .sea{display:block;width:100%;height:auto;pointer-events:none}
+#cf-fleet .sea *{pointer-events:none}
+#cf-fleet .sea text{text-anchor:middle;dominant-baseline:central;font:700 22px system-ui}
+#cf-fleet .fleetkeys{width:100%;max-width:460px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#cf-fleet .fleetkeys button{min-height:clamp(44px,9dvh,80px);padding:4px;font-size:clamp(19px,3vw,30px)}
+#cf-fleet .fleetkeys .placed{color:var(--lime);box-shadow:inset 0 0 0 2px var(--lime)}
+#cf-fleet .fleetkeys button:disabled{opacity:.85}
 #cf-fleet .row>button{flex:1}
 #cf-fleet button{padding:9px 12px;line-height:1.15;touch-action:manipulation}
 #cf-fleet button.primary{background:var(--lime);color:#101510}
@@ -349,7 +380,7 @@ style.textContent=`
 #cf-fleet p{line-height:1.35}
 @media(max-width:680px){
  #cf-fleet .layout{grid-template-columns:1fr;gap:9px}
- #cf-fleet .sea{max-width:min(46dvh,400px)}
+ #cf-fleet .fleetpicker .fleetdisc{max-width:min(43dvh,400px)}
  #cf-fleet .barfleet b svg{display:none}
  #cf-fleet button{font-size:14px;padding:8px}
  #cf-fleet .barfleet button{flex-shrink:0}
