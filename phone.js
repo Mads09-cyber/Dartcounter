@@ -124,13 +124,13 @@ window.FrogPhone=(()=>{
    };
  }
  function receiver(id,api){
-   const hub=window.DuoDarts;
+   const hub=()=>window.FleetInput||window.DuoDarts;
    let channel=null,run=null,active=false,lastSignal=-Infinity,lastFeed=-Infinity;
    let serial=0,ready=false,dimensions=null,pendingImage=false,error=false;
    let lastStart=-Infinity,calibration=null;
-   const canArm=()=>!hub.watchClear&&!hub.hold&&!Scoreboard.locked()&&!Scoreboard.game.hits.length;
-   const settings=()=>({turn:hub.turn(),locked:Scoreboard.locked(),test:hub.testing,
-     watchClear:hub.watchClear,hold:hub.hold,learning:hub.learning,
+   const canArm=()=>!hub().watchClear&&!hub().hold&&(!!window.FleetInput||(!Scoreboard.locked()&&!Scoreboard.game.hits.length));
+   const settings=()=>({turn:hub().turn(),locked:window.FleetInput?.hold??Scoreboard.locked(),test:hub().testing,
+     watchClear:hub().watchClear,hold:hub().hold,learning:hub().learning,
      videoTipModel:window.FrogVideoLab?.activeModel(id)||null,
      stamp:now(),preview:api.needPreview(),...api.options()});
    function sync(){
@@ -143,7 +143,7 @@ window.FrogPhone=(()=>{
    function stop(){
      if(run){
        send(channel,{type:'stop',run});
-       hub.disconnect(id);
+       hub().disconnect(id);
      }
      run=null;serial=0;ready=false;error=false;lastFeed=-Infinity;calibration=null;
    }
@@ -187,7 +187,7 @@ window.FrogPhone=(()=>{
      serial=m.seq;
      if(m.type==='failed'){stop();api.failed(String(m.text).slice(0,140));return;}
      if(m.type==='status'){
-       if(m.turn!==hub.turn())return;
+       if(m.turn!==hub().turn())return;
        if(typeof m.text!=='string')return;
        const currentStatus=m.text.slice(0,160);
        api.state(currentStatus,['setup','ready','review','checking','error','hit','waiting','idle'].includes(m.state)?m.state:'idle');
@@ -196,17 +196,17 @@ window.FrogPhone=(()=>{
      if(m.type==='feed'){
        const wasLost=error;
        lastFeed=lastSignal=now();ready=m.ready===true;error=false;
-       hub.feed(id,ready);
+       hub().feed(id,ready);
        api.heartbeat(ready,wasLost);
        return;
      }
-     if(m.turn!==hub.turn()||now()-lastFeed>1500)return;
-     if(m.type==='occupied'){hub.occupied(id);return;}
-     if(m.type==='clear'){if(ready){hub.clear(id,m.removed===true,m.turn);api.mark(null);}return;}
+     if(m.turn!==hub().turn()||now()-lastFeed>1500)return;
+     if(m.type==='occupied'){hub().occupied(id);return;}
+     if(m.type==='clear'){if(ready){hub().clear(id,m.removed===true,m.turn);api.mark(null);}return;}
      if(m.type==='knock'){
        if(ready&&Array.isArray(m.shotIds)&&m.shotIds.length>=1&&m.shotIds.length<=2&&
          new Set(m.shotIds).size===m.shotIds.length&&m.shotIds.every(validShotId)){
-         hub.knock?.(id,{turn:m.turn,shotIds:m.shotIds,automatic:m.automatic===true});
+         hub().knock?.(id,{turn:m.turn,shotIds:m.shotIds,automatic:m.automatic===true});
          api.mark(null);sync();
        }
        return;
@@ -215,7 +215,7 @@ window.FrogPhone=(()=>{
        if(!ready||!validShotId(m.shotId)||!Array.isArray(m.point)||m.point.length!==2||
           !m.point.every(Number.isFinite)||Math.hypot(...m.point)>172||!Number.isFinite(m.elapsed)||
           m.elapsed<0||m.elapsed>1200)return;
-       hub.hit(id,{turn:m.turn,shotId:m.shotId,start:now()-m.elapsed,bounce:true,label:'0',
+       hub().hit(id,{turn:m.turn,shotId:m.shotId,start:now()-m.elapsed,bounce:true,label:'0',
          point:m.point,error:3,review:'Abpraller',confirmation:false,odds:[]});
        api.mark(null);sync();return;
      }
@@ -229,8 +229,8 @@ window.FrogPhone=(()=>{
      const ev=m.evidence;
      const evidence=ev&&[0,1,2].includes(ev.bin)&&[ev.length,ev.width,ev.scatter].every(Number.isFinite)?
        {bin:ev.bin,near:!!ev.near,partial:!!ev.partial,length:ev.length,width:ev.width,scatter:ev.scatter}:undefined;
-     const patch=hub.learning&&window.FrogAdaptive?.valid(m.patch)?{pose:m.patch.pose,image:m.patch.image}:undefined;
-     hub.hit(id,{turn:m.turn,evidence,patch,cloud:window.FrogPrecision?.clean(m.cloud),shotId:validShotId(m.shotId)?m.shotId:undefined,
+     const patch=hub().learning&&window.FrogAdaptive?.valid(m.patch)?{pose:m.patch.pose,image:m.patch.image}:undefined;
+     hub().hit(id,{turn:m.turn,evidence,patch,cloud:window.FrogPrecision?.clean(m.cloud),shotId:validShotId(m.shotId)?m.shotId:undefined,
        start:now()-Math.min(4000,Math.max(0,m.elapsed)),point:m.point,position:m.point,
        label,error:Math.max(1,Math.min(20,m.error)),partial:m.partial===true,
        confirmation:m.confirmation===true,odds,modelLabel:validField(m.modelLabel)?m.modelLabel:undefined,
@@ -249,7 +249,7 @@ window.FrogPhone=(()=>{
      if(!channel)return;
      sync();
      if(run&&now()-lastFeed>3600&&!error){
-       error=true;ready=false;hub.disconnect(id);
+       error=true;ready=false;hub().disconnect(id);
        api.state('Kein neues Analysebild vom Handy','error');
      }
      // Heartbeat latency is independent of preview decoding. Keep the
