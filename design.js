@@ -107,6 +107,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    const foot=config.mode==='football',scores=foot?game.rest:config.sets>1?game.sets:game.totalLegs;
    const podium=make('div',undefined,'podium'),stats=DartGame.statistics(game),count=config.names.length;
    box.append(make('p',$('match').textContent.split('  |')[0],'eyebrow'),podium);
+   const decided=game.bullHistory?.at(-1);if(decided?.reason==='limit'&&decided.leg===game.leg&&decided.winner===game.winner)box.append(make('p','Match entschieden durch Ausbullen nach '+config.bullLimit+' Darts pro Spieler.'));
    config.names.forEach((name,i)=>{
     const player=make('div',undefined,i===game.winner?'won':'');
     player.append(make('span',name.slice(0,2).toUpperCase(),'avatar'),make('b',name));
@@ -141,10 +142,10 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  function sync(kind){
    $('players').dataset.n=config.names.length;
    $('players').classList.toggle('many',config.names.length>2);
-   manual.disabled=Scoreboard.locked()||Scoreboard.botTurn;
+   manual.disabled=Scoreboard.locked()||Scoreboard.botTurn||Boolean(game.bull);
    $('players').classList.toggle('long',config.names.some(n=>n.length>12));
    paint();summary();
-   if(game.winner!==null&&!cameraFinish()&&config.mode!=='segment'&&['hit','change'].includes(kind))route('result');
+   if(game.winner!==null&&!cameraFinish()&&config.mode!=='segment'&&['hit','change','end'].includes(kind))route('result');
  }
  window.addEventListener('score-render',e=>sync(e.detail));
  window.addEventListener('camera-match-cleared',()=>{if(config.mode!=='segment'&&document.body.dataset.view==='match')route('result');});
@@ -153,6 +154,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  extra.hidden=true;filters.after(extra);
  extra.append($('stat-mode').parentElement,$('stat-session').parentElement,$('stat-legs').parentElement,$('stat-shot-controls'));filters.append(toggle);
 })();
+
 
 
 

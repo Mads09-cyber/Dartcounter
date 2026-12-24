@@ -7,7 +7,8 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   let testing=false,generation=0,active=[],finished=false,knockout=null;
   let reviewRequested=false,manualCleared=false;
   const count=()=>board.game.hits.length+unbooked.length;
-  const reviewReady=()=>unbooked.length>0&&(reviewRequested||count()>=3);
+  const visitLimit=()=>board.game.bull?1:board.game.config.bullLimitEnabled&&board.game.config.names.length>1&&Number.isInteger(board.game.config.bullLimit)&&board.game.legDarts?Math.min(3,board.game.config.bullLimit-board.game.legDarts[board.game.player]+board.game.hits.length):3;
+  const reviewReady=()=>unbooked.length>0&&(reviewRequested||count()>=visitLimit());
   // Compare the same unrounded field shares as the review panel, after camera fusion.
   function decide(picked,odds,conflict=false){
     if(picked.bounce&&picked.label==='0'&&!conflict&&!picked.confirmation)
@@ -20,7 +21,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     const wasUncertain=conflict||picked.label==='0'||!!picked.confirmation||
       (Number.isFinite(certainty)&&certainty<.75);
     if(share===null)return {label:picked.label,confirmation:wasUncertain};
-    if(share<=.5||choices[1]?.share>.5)return {label:picked.label,confirmation:true};
+    if(conflict||picked.review==='Kameras weichen ab'||(Number.isFinite(certainty)&&(certainty<.5||picked.confirmation&&certainty<.6||top&&top.label!==picked.label&&!picked.joint))||share<=.5||choices[1]?.share>.5)return {label:picked.label,confirmation:true};
     const label=top?DartGame.parseHit(top.label).label:picked.label;
     const yellow=wasUncertain||label!==picked.label||label==='0'||share<.75||!!picked.review;
     return {label,confirmation:false,share,yellow};
@@ -68,7 +69,14 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
       window.dispatchEvent(new CustomEvent('camera-trial',{detail:detailText+(Number.isFinite(detail.picked?.certainty)?' → '+label+' · Modellgewicht '+Math.round(detail.picked.certainty*100)+' %':'')+(detail.reason?' · '+detail.reason:'')}));
       return true;
     }
-    if(board.botTurn||board.locked()||board.missingDarts||reviewRequested||count()>=3)return false;
+    if(board.botTurn||board.locked()||board.missingDarts||reviewRequested||count()>=visitLimit())return false;
+    if(board.game.bull){
+      const picked=detail.picked;
+      const pos=picked.bounce?undefined:picked.cloud?.center||picked.position||picked.point;
+      const r=Array.isArray(pos)&&pos.length===2&&pos.every(Number.isFinite)?Math.hypot(...pos):Infinity;
+      const uncertain=detail.readings.some(r=>r.bounce)&&!detail.readings.every(r=>r.bounce)||!picked.bounce&&(picked.partial||picked.confirmation||detail.reason==='Kameras weichen ab'||(picked.error||0)>4);
+      return board.addBull(r<=170?r:null,source,pos,{origin:'camera',bullReview:!!uncertain,reason:uncertain?'Abstand prüfen':'',readings:detail.readings.map(x=>({camera:x.camera,shotId:x.shotId}))},label);
+    }
     const readings=detail.readings.map(({camera,shotId,label,position,error,evidence})=>({camera,shotId,label,position,error,evidence}));
     const personal=detail.readings.length===1?detail.picked?.personal:
       detail.readings.every(r=>r.personal&&r.personal===detail.readings[0].personal)?detail.readings[0].personal:undefined;
@@ -81,8 +89,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
       meta.odds=detail.picked.odds;meta.certainty=detail.picked.certainty;
       meta.combined=!!detail.picked.joint;
     }
-    const conflict=!weighted&&detail.readings.length===2&&detail.readings.every(r=>!r.partial)
-      &&detail.readings[0].label!==detail.readings[1].label;
+    const conflict=detail.readings.length===2&&(detail.readings.some(r=>r.bounce)&&!detail.readings.every(r=>r.bounce)||!weighted&&detail.readings.every(r=>!r.partial)&&detail.readings[0].label!==detail.readings[1].label);
     const odds=conflict?combinedOdds(detail.readings):detail.picked?.odds||[];
     const decision=decide(detail.picked,odds,conflict);
     const confirmation=decision.confirmation;
@@ -196,7 +203,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     if(fusion.waiting())return false;
     if(allThrown){
       // A camera may miss an entire throw. Never fill missing slots with zeros.
-      while(count()<3)unbooked.push({label:null,source:'manuell',meta:{origin:'manual'},
+      while(count()<visitLimit())unbooked.push({label:null,source:'manuell',meta:{origin:'manual'},
         odds:[],confirmation:true,kind:'missing'});
     }
     if(!unbooked.length)return false;
@@ -208,7 +215,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     get testing(){return testing},
     get ready(){return active.length>0},
     get watchClear(){return !testing&&!finished&&count()>0},
-    get hold(){return Boolean(board.botTurn)||board.missingDarts||reviewRequested||count()>=3},
+    get hold(){return Boolean(board.botTurn)||board.missingDarts||reviewRequested||count()>=visitLimit()},
     get reviewReady(){return reviewReady();},
     get hasUnresolved(){return unbooked.length>0;},
     get queued(){return unbooked.map(item=>({label:item.confirmation?'?':item.label,uncertain:!!item.confirmation,yellow:!!item.meta?.autoYellow}));},
@@ -360,4 +367,5 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   setInterval(()=>{update();fusion.flush(now());advance();},80);
   })();
 }
+
 

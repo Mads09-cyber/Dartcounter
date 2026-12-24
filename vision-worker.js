@@ -1,6 +1,6 @@
 'use strict';
 // Heavy connected-component search stays off the browser UI thread.
-importScripts('vision.js?v=18.1');
+importScripts('vision.js?v=25.0');
 let retryMask,retryNovel;
 self.onmessage=({data})=>{
   const {request,change,width,height,threshold,direction,options}=data;
@@ -26,7 +26,12 @@ self.onmessage=({data})=>{
       accept:shape=>!options.tracks.some(dart=>{
         if(!dart.displaced)return false;
         const [along,across]=Darts.positionAlong(shape.point,dart);
-        if(Math.hypot(along,across)<=(shape.partial?7:3.5))return true;
+        if(Math.hypot(along,across)<=(shape.partial?7:3.5)){
+          // A slight displacement of an old shaft is not another hit.
+          // An independent long, thin fresh segment may be a new occluded dart.
+          const fresh=shape.pixels.reduce((n,i)=>n+Number(Boolean(options.novel[i])),0);
+          return !(shape.partial&&shape.length>=12&&fresh>=Math.max(9,shape.pixels.length*.72)&&Math.abs(across)>=2.5);
+        }
         return along < -Math.max(7,dart.length*.18) && along >= -dart.length-7 &&
           Math.abs(across)<=Math.max(8,dart.frontWidth*2);
       })
@@ -42,3 +47,4 @@ self.onmessage=({data})=>{
     self.postMessage({request,shape,change,novel:options.novel},transfers);
   }catch(error){self.postMessage({request,error:String(error.message||error)});}
 };
+

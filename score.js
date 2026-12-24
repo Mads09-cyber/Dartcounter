@@ -65,7 +65,20 @@ function documentedTarget(){
 function actionMeta(){
   return {at:new Date().toISOString(),target:documentedTarget()};
 }
+function addBull(distance,source='manuell',position,detection={origin:'manual'},label='0'){
+  if(readOnly||!game.bull||game.winner!==null||(botTurn()&&source!=='Bot'))return false;
+  if(distance!==null&&(!Number.isFinite(distance)||distance<0||distance>170)){entryStatus('Abstand 0–170 mm oder Fehlwurf wählen.');return false;}
+  const existing=game.hits[0];
+  if(existing&&source!=='manuell')return false;
+  const action={type:'bull',key:DartGame.key(game),label,distance,source,id:existing?.id||crypto.randomUUID(),position,detection,...actionMeta()};
+  return commit(existing?actions.map(a=>a.id===existing.id?action:a):[...actions,action],'',existing?'change':'hit');
+}
 function add(label,source='manuell',position,detection={origin:'manual'}){
+  if(game.bull){
+    if(source==='manuell'){if(label==='0')return addBull(null);entryStatus('Beim Ausbullen bitte den Abstand in Millimetern eingeben.');return false;}
+    const r=Array.isArray(position)&&position.every(Number.isFinite)?Math.hypot(...position):Infinity;
+    return addBull(r<=170?r:null,source,position,detection,label);
+  }
   if(botTurn()&&source!=='Bot')return false;
   const hit=DartGame.parseHit(label);
   if(!hit){entryStatus('Gültig sind z. B. T20, D16, 20, 25, Bull oder 0.');return false;}
@@ -109,6 +122,7 @@ function knockouts(camera,shotIds,queued,newField,automatic){
   return commit(updated,'Herausgefallene Darts als 0 gewertet.','hit');
 }
 function advance(automatic=false){
+  if(game.bull&&actions.at(-1)?.detection?.bullReview){byId('bull-feedback').textContent='Bitte zuerst den geschätzten Bull-Abstand bestätigen oder korrigieren.';return false;}
   if(!game.hits.length || game.winner!==null)return false;
   if(!commit([...actions,{type:'end',key:DartGame.key(game),at:new Date().toISOString()}],'','end'))return false;
   const editor=byId('input-sheet');
@@ -158,9 +172,14 @@ function reviewEntry(){
 function updateVisitMessage(){
   const training=config.mode==='segment',football=config.mode==='football',clock=config.mode==='clock',cricket=config.mode==='cricket';
   let message=config.names[game.player]+' · Dart '+(game.hits.length+1)+' von 3';
+  if(game.bull){
+    const shot=game.hits[0];
+    byId('game-status').textContent=(game.bull.reason==='start'?'Ausbullen um den Anwurf':'Ausbullen um das Leg')+' · '+config.names[game.player]+(shot?' · Darts entfernen':' · ein Dart');
+    byId('game-status').hidden=false;byId('missing-visit').hidden=true;return;
+  }
   if(game.winner!==null) message=training?'Training abgeschlossen.':config.names[game.winner]+' gewinnt das Match.';
   else if(botTurn())message=config.names[game.player]+' wirft';
-  else if(game.visitDone)message=(game.bust?'Überworfen':'Finish')+' · Darts entfernen';
+  else if(game.visitDone&&game.legWinner===null)message=(game.bust?'Überworfen':game.legDarts?'Dartlimit erreicht':'Finish')+' · Darts entfernen';
   else if(game.legWinner!==null) message=config.names[game.legWinner]+(game.setWinner!==null?' gewinnt den Satz.':' gewinnt das Leg.')+' Darts herausziehen oder weiter.';
   else if(game.bust) message='Bust · Aufnahme zählt 0. Darts herausziehen oder weiter.';
   else if(game.hits.length===3)message='Darts entfernen';
@@ -168,7 +187,7 @@ function updateVisitMessage(){
   else if(cricket)message+=' · Drei Markierungen schließen ein Feld';
   else if(!training && !football && game.entered[game.player]){
     let route=[];
-    for(let darts=1;darts<=3-game.hits.length&&!route.length;darts++)route=DartGame.checkout(game.rest[game.player],darts,config.doubleOut);
+    route=DartGame.availableCheckout(game);
     if(route.length) message+=' · Checkout '+route.join(' → ');
   }
   byId('game-status').textContent=message;
@@ -181,6 +200,12 @@ function updateVisitMessage(){
 }
 function renderQueuedVisit(hub){
   const queued=hub?.queued||[];
+  if(game.bull){
+    const shot=game.hits[0];byId('visit-label').textContent='Ausbullen · '+config.names[game.player];
+    byId('darts').replaceChildren(make('span',shot?(shot.distance===null?'Fehlwurf':shot.distance.toFixed(1)+' mm'):'–','dart'));
+    byId('visit-unit').textContent='Abstand';byId('visit-total').textContent=shot?.distance!=null?shot.distance.toFixed(1)+' mm':'–';
+    byId('review-status').hidden=true;updateVisitMessage();return;
+  }
   if(!queued.length){
     updateVisitMessage();
     const shown=game.live;
@@ -229,9 +254,9 @@ function refreshPending(){
   panel.hidden=!reviewing||!pending;
   const blocked=botTurn()||Boolean(hub?.testing);
   byId('next').disabled=blocked||(!hasQueue&&!game.hits.length)||(game.winner!==null&&!cameraFinish());
-  byId('next').textContent=hasQueue?(reviewing?'Aufnahme prüfen':'Aufnahme beenden'):cameraFinish()?'Ergebnis ansehen':game.legWinner!==null?'Nächstes Leg':'Aufnahme beenden';
+  byId('next').textContent=game.bull?'Dart entfernt · weiter':hasQueue?(reviewing?'Aufnahme prüfen':'Aufnahme beenden'):cameraFinish()?'Ergebnis ansehen':game.legWinner!==null?'Nächstes Leg':'Aufnahme beenden';
   byId('manual-clear').disabled=readOnly||blocked;
-  byId('all-thrown').disabled=blocked||locked()||reviewing;
+  byId('all-thrown').disabled=blocked||Boolean(game.bull)||locked()||reviewing;
   byId('miss').disabled=blocked||(!selected&&(locked()||(hasQueue&&!reviewing)));
   byId('finish-training').disabled=blocked||hasQueue;
   // Do not open a second review UI for missing throws while resolving the queue.
@@ -286,6 +311,19 @@ function chip(hit,current=false){
 }
 const number=value=>value.toFixed(2).replace('.',',');
 function render(){
+  const bull=game.bull;
+  byId('bull-panel').hidden=!bull;
+  if(bull){
+    byId('bull-title').textContent=(bull.reason==='start'?'Anwurf':'Leg-Entscheidung')+' · Runde '+bull.round;
+    byId('bull-results').replaceChildren(...bull.players.map(p=>{
+      const shot=bull.results.find(r=>r.player===p)||(p===game.player?game.hits[0]:null);
+      return make('p',config.names[p]+': '+(shot?shot.distance===null?'Fehlwurf':shot.distance.toFixed(1)+' mm':p===game.player?'wirft':'wartet'));
+    }));
+    byId('bull-distance').disabled=readOnly||botTurn();byId('bull-save').disabled=readOnly||botTurn();byId('bull-miss').disabled=readOnly||botTurn();
+    byId('bull-feedback').textContent=actions.at(-1)?.detection?.bullReview?'Kameraabstand geschätzt – bitte bestätigen oder korrigieren.':'';
+    byId('bull-save').textContent=game.hits.length?'Abstand korrigieren':'Abstand übernehmen';
+    byId('bull-distance').value=game.hits[0]?.distance??'';
+  }
   const oldRest=Array.from(byId('players').children||[],card=>card.dataset.rest);
   const oldPlayer=byId('players').dataset.active;
   byId('players').dataset.active=String(game.player);
@@ -351,7 +389,7 @@ function render(){
   byId('previous-review').hidden=!previousNeedsReview;
   byId('previous-darts').replaceChildren(...(previousNeedsReview?previousVisit.hits.map(hit=>chip(hit)):[]));
   byId('visit-total').textContent=shown?.points||0;
-  byId('visit-unit').textContent=clock?'Ziele':football?'Tore':training?'Zieltreffer':'Punkte';
+  byId('visit-unit').textContent=bull?'Abstand':clock?'Ziele':football?'Tore':training?'Zieltreffer':'Punkte';
   updateVisitMessage();
   byId('manual-clear-feedback').textContent='';
   const marks=byId('cricket-marks');
@@ -408,7 +446,7 @@ function render(){
   byId('undo').disabled=!undoStack.length&&!actions.length;
   byId('next').disabled=!game.hits.length||(game.winner!==null&&!cameraFinish());
   byId('all-thrown').disabled=locked();
-  byId('shot-target-label').hidden=Boolean(practice||training||football);
+  byId('shot-target-label').hidden=Boolean(bull||practice||training||football);
   byId('finish-training').hidden=!training||game.winner!==null||!actions.length;
   byId('view-result-stats').hidden=game.winner===null;
 
@@ -458,6 +496,12 @@ byId('accept-model-tip').onclick=()=>{
   submitDart(byId('hit').value);
 };
 byId('miss').onclick=()=>add('0');
+byId('bull-save').onclick=()=>{
+  const input=byId('bull-distance');
+  if(input.value.trim()===''||!Number.isFinite(Number(input.value))||Number(input.value)<0||Number(input.value)>170){entryStatus('Bitte einen Abstand zwischen 0 und 170 mm eingeben.');return;}
+  if(addBull(Number(input.value)))byId('bull-feedback').textContent='Abstand übernommen.';
+};
+byId('bull-miss').onclick=()=>addBull(null);
 byId('missing-hit').onclick=()=>{
   if(!missingDarts||locked())return;
   selected=null;
@@ -600,6 +644,9 @@ function settings(){
   byId('sets').value=config.sets;
   byId('in-rule').value=config.doubleIn?'double':'straight';
   byId('out-rule').value=config.doubleOut?'double':'straight';
+  byId('bull-start').checked=!!config.bullStart;
+  byId('bull-limit-enabled').checked=!!config.bullLimitEnabled;
+  byId('bull-limit').value=config.bullLimit||45;
 }
 byId('settings').onsubmit=event=>{
   event.preventDefault();
@@ -621,7 +668,11 @@ function startConfiguredMatch(){
     return;
   }
   const format=byId('format').value, count=Number(byId('legs').value);
-  const nextConfig={names,bot,start:Number(byId('start').value),format,legs:format==='best'?(count+1)/2:count,sets:Number(byId('sets').value),
+  const bullLimit=Number(byId('bull-limit').value)||45;
+  if(byId('bull-limit-enabled').checked&&(!Number.isInteger(bullLimit)||bullLimit<3||bullLimit>300)){
+    setupStatus.textContent='Dartlimit zwischen 3 und 300 wählen.';return;
+  }
+  const nextConfig={names,bot,bullStart:names.length>1&&!!byId('bull-start').checked,bullLimitEnabled:names.length>1&&!!byId('bull-limit-enabled').checked,bullLimit,start:Number(byId('start').value),format,legs:format==='best'?(count+1)/2:count,sets:Number(byId('sets').value),
     doubleIn:byId('in-rule').value==='double',doubleOut:byId('out-rule').value==='double'};
   startFresh(nextConfig);
 }
@@ -650,7 +701,8 @@ function publish(kind){
 }
 if(readOnly){document.body.classList.add('read-only');document.title='CRAZYFROG DARTS · Live-Score';}
 window.Scoreboard={get botTurn(){return botTurn();},get game(){return game;},get actions(){return actions;},get revision(){return revision;},
-  get missingDarts(){return missingDarts;},setMissingDarts,locked,add,knockouts,matchCameraShots,advance,repeatPractice,refreshPending};
+  get missingDarts(){return missingDarts;},setMissingDarts,locked,add,addBull,knockouts,matchCameraShots,advance,repeatPractice,refreshPending};
 settings();render();
+
 
 

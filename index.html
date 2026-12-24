@@ -93,7 +93,14 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
     <div class="visit-total"><span id="visit-unit">Punkte</span><strong id="visit-total">0</strong></div>
   </div>
   <p id="ball-status" aria-live="polite" hidden></p>
-  <button type="button" hidden id="caller-retry">Ton prüfen · 100 anhören</button><p id="game-status" aria-live="polite"></p>
+  <button type="button" hidden id="caller-retry">Ton prüfen · 100 anhören</button><p id="game-status" aria-live="polite"></p><small id="caller-live" role="status" aria-live="polite"></small>
+  <section id="bull-panel" class="panel" hidden aria-labelledby="bull-title">
+    <h3 id="bull-title">Ausbullen</h3><div id="bull-results" aria-live="polite"></div>
+    <p>Der kleinste Abstand zum Bullseye gewinnt. Liegen die besten Abstände höchstens 1 mm auseinander, werfen diese Spieler erneut.</p>
+    <label>Abstand zur Mitte (mm)<input type="number" id="bull-distance" min="0" max="170" step="0.1" inputmode="decimal"></label>
+    <div class="actions"><button type="button" class="primary" id="bull-save">Abstand übernehmen</button><button type="button" id="bull-miss">Fehlwurf</button></div>
+    <small id="bull-feedback" role="status"></small>
+  </section>
   <button id="manual-clear" type="button" class="secondary">Darts entfernt</button><small id="manual-clear-feedback" role="status"></small>
   <p id="review-status" aria-live="polite" hidden>Gelb markierte Darts bei Bedarf antippen und korrigieren.</p>
   <div id="previous-review" hidden>
@@ -195,7 +202,7 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
   </div>
 </section>
 <section class="view setup-view" data-screen="setup" aria-labelledby="settings-title" hidden>
-  <div class="screen-heading"><h1 id="settings-title">Einstellungen <small style="font-size:14px">v24.1</small></h1></div>
+  <div class="screen-heading"><h1 id="settings-title">Einstellungen <small style="font-size:14px">v25.0</small></h1></div>
 <section id="settings-panel" class="panel"><h2>Match konfigurieren</h2>
   <form id="settings">
     <label>Startpunkte<select id="start"><option value="301">301</option><option value="501" selected>501</option><option value="701">701</option></select></label>
@@ -206,6 +213,9 @@ Spieler 2</textarea></label>
     <label>Sätze zum Matchgewinn<input type="number" id="sets" min="1" max="15" value="1" required></label>
     <label>Einstieg<select id="in-rule"><option value="straight">Straight In</option><option value="double">Double In</option></select></label>
     <label>Checkout<select id="out-rule"><option value="double">Double Out</option><option value="straight">Straight Out</option></select></label>
+    <label class="toggle"><input id="bull-start" type="checkbox"> Vor dem Match ausbullen</label>
+    <label class="toggle"><input id="bull-limit-enabled" type="checkbox"> Ausbullen bei Dartlimit pro Spieler</label>
+    <label>Dartlimit pro Spieler<input id="bull-limit" type="number" min="3" max="300" step="1" value="45" required></label>
     <label>Zusätzlicher Gegner<select id="bot"><option value="0">Kein Bot</option><option value="1">Bot · Einstieg</option><option value="2">Bot · Liga</option><option value="3">Bot · Profi</option></select></label>
     <div>
       <label>Match-Caller<select id="caller"><option value="">Aus</option></select></label>
@@ -214,6 +224,13 @@ Spieler 2</textarea></label>
       <input id="cf-pack-file" aria-label="Stimmenpaket auswählen" type="file" hidden>
       <button id="cf-pack-open" class="secondary" type="button" style="margin-top:8px;width:100%">Stimmen laden</button>
       <small id="cf-pack-status" role="status" style="display:block;margin-top:6px;line-height:1.35"></small>
+      <details style="margin-top:12px"><summary>Zusätzliche Caller-Ansagen</summary>
+        <p>Eigene, autorisierte MP3 der ausgewählten Stimme lokal hinzufügen.</p>
+        <label>Ansage<select id="caller-event"></select></label>
+        <input id="caller-event-file" type="file" accept="audio/mpeg,.mp3" hidden>
+        <button id="caller-event-open" type="button" class="secondary">Ansage laden</button>
+        <small id="caller-event-status" role="status"></small>
+      </details>
     </div>
     <button type="submit" id="restart">Neues Match starten</button>
     <small>Beim Start wird die laufende Partie ersetzt. Abgeschlossene Matches bleiben im Archiv.</small>
@@ -333,7 +350,7 @@ Gast</textarea></label>
   </details>
 </section>
 <section class="view camera-view" data-screen="camera" aria-labelledby="camera-title" hidden>
-  <div class="screen-heading"><h1 id="camera-title">Kamera einrichten <small style="font-size:14px">v24.1</small></h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
+  <div class="screen-heading"><h1 id="camera-title">Kamera einrichten <small style="font-size:14px">v25.0</small></h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
 <section id="pairing-panel" class="panel">
   <h2>Kameras koppeln</h2>
   <label>Adresse des Verbindungsdienstes <input id="signal-url" type="url" placeholder="https://dart-signal.example"></label>
@@ -440,29 +457,29 @@ Gast</textarea></label>
   <p class="muted" id="phone-analysis" role="status">Handykamera · Version 23.8.4</p>
   <video id="sender-preview" playsinline muted></video>
 </section>
-<script type="application/x-frog" data-app="vision.js?v=18.1"></script>
+<script type="application/x-frog" data-app="vision.js?v=25.0"></script>
 <script type="application/x-frog" data-app="dart-tip-model.js?v=21.0"></script>
 <script type="application/x-frog" data-app="video-model.js?v=21.0"></script>
 <script type="application/x-frog" data-app="clear-model.js?v=18.1"></script>
 <script type="application/x-frog" data-app="dart-fall-model.js?v=18.1"></script>
 <script type="application/x-frog" data-app="football.js?v=18.1"></script>
-<script type="application/x-frog" data-app="game.js?v=23.3"></script>
+<script type="application/x-frog" data-app="game.js?v=25.0"></script>
 <script type="application/x-frog" data-app="training-board.js?v=18.1"></script>
 <script type="application/x-frog" data-app="registration.js?v=23.8.3"></script>
 <script type="application/x-frog" data-app="event-model.js?v=18.1"></script>
 <script type="application/x-frog" data-app="adaptive.js?v=23.0"></script>
-<script type="application/x-frog" data-app="score.js?v=23.8.1"></script>
-<script type="application/x-frog" data-app="precision.js?v=23.3"></script>
-<script type="application/x-frog" data-app="fusion.js?v=23.3"></script>
-<script type="application/x-frog" data-app="duo.js?v=23.8.3"></script>
+<script type="application/x-frog" data-app="score.js?v=25.0"></script>
+<script type="application/x-frog" data-app="precision.js?v=25.0"></script>
+<script type="application/x-frog" data-app="fusion.js?v=25.0"></script>
+<script type="application/x-frog" data-app="duo.js?v=25.0"></script>
 <script type="application/x-frog" data-app="phone.js?v=23.8.5"></script>
-<script type="application/x-frog" data-app="camera.js?v=23.8.5"></script>
+<script type="application/x-frog" data-app="camera.js?v=25.0"></script>
 <script type="application/x-frog" data-app="pairing.js?v=23.8.4"></script>
-<script type="application/x-frog" data-app="stats-data.js?v=18.1"></script>
+<script type="application/x-frog" data-app="stats-data.js?v=25.0"></script>
 <script type="application/x-frog" data-app="stats-ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=23.8.4"></script>
-<script type="application/x-frog" data-app="design.js?v=23.8.2"></script>
-<script type="application/x-frog" data-app="match-tools.js?v=24.1"></script>
+<script type="application/x-frog" data-app="design.js?v=25.0"></script>
+<script type="application/x-frog" data-app="match-tools.js?v=25.0"></script>
 <script type="application/x-frog" data-app="flotte.js?v=23.8.6"></script>
 <script type="application/x-frog" data-app="video-lab.js?v=21.0"></script>
 <dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
@@ -471,3 +488,4 @@ Gast</textarea></label>
 <div class="actions"><button id="usage-off">Ablehnen</button><button id="usage-on">Zustimmen</button></div></dialog>
 <script defer src="verbindung.js"></script><script defer src="zugriff.js"></script><script type="application/x-frog" data-app="nutzung.js?v=20.0"></script><script defer src="geraet.js?v=23.3"></script></body>
 </html>
+

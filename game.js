@@ -136,9 +136,35 @@
     if(config.mode==='segment')return train(config,actions);
     const g=fresh(config);
     let atStart=config.start, wasEntered=!config.doubleIn, earned=0;
+    const limit=config.names.length>1&&config.bullLimitEnabled&&Number.isInteger(config.bullLimit)&&config.bullLimit>=3&&config.bullLimit<=300?config.bullLimit:0;
+    g.legDarts=Array(config.names.length).fill(0);
+    g.bull=null;g.bullHistory=[];g.starter=0;
+    function beginBull(reason,players){
+      g.bull={reason,players:players.slice(),results:[],round:1};g.player=players[0];g.hits=[];g.visitDone=false;
+    }
+    function awardLeg(p){
+      g.legWinner=p;g.legs[p]++;g.totalLegs[p]++;
+      if(g.legs[p]>=config.legs){g.setWinner=p;g.sets[p]++;if(g.sets[p]>=config.sets)g.winner=p;}
+    }
+    if(config.bullStart&&config.names.length>1)beginBull('start',config.names.map((_,i)=>i));
+    function finishBullThrow(at){
+      const b=g.bull,shot=g.hits[0];
+      b.results.push({player:g.player,distance:shot.distance,source:shot.source});
+      g.hits=[];g.visitDone=false;g.turn++;
+      if(b.results.length<b.players.length){g.player=b.players[b.results.length];return;}
+      const valid=b.results.filter(r=>Number.isFinite(r.distance));
+      const min=valid.length?Math.min(...valid.map(r=>r.distance)):Infinity;
+      const tied=valid.length?valid.filter(r=>r.distance-min<=1).map(r=>r.player):b.players.slice();
+      g.bullHistory.push({leg:g.leg,reason:b.reason,round:b.round,results:b.results.slice(),winner:tied.length===1?tied[0]:null,at});
+      if(tied.length>1){b.players=tied.reverse();b.results=[];b.round++;g.player=b.players[0];return;}
+      const winner=tied[0], reason=b.reason;g.bull=null;
+      if(reason==='start'){g.starter=winner;g.player=winner;}
+      else {awardLeg(winner);if(g.winner===null)finishLeg();}
+      resetVisit();
+    }
 
     function resetVisit() {
-      g.hits=[]; g.bust=false;
+      g.hits=[]; g.bust=false;g.visitDone=false;
       atStart=g.rest[g.player]; wasEntered=g.entered[g.player]; earned=0;
     }
 
@@ -150,30 +176,42 @@
       }
       g.rest.fill(config.start);
       g.entered.fill(!config.doubleIn);
-      g.player=g.leg%config.names.length;
+      g.starter=(g.starter+1)%config.names.length;g.player=g.starter;g.legDarts.fill(0);
       g.legWinner=null;g.setWinner=null;
     }
 
     for(const action of actions) {
       if(action.key!==key(g) || g.winner!==null) throw Error('Diese Korrektur würde den Verlauf späterer Würfe ändern. Mache die späteren Schritte zuerst rückgängig.');
       const p=g.player;
+      if(g.bull){
+        if(action.type==='end'&&g.hits.length===1){finishBullThrow(action.at);continue;}
+        if(action.type!=='bull'||g.hits.length||!(action.distance===null||Number.isFinite(action.distance)&&action.distance>=0&&action.distance<=170))throw Error('Beim Ausbullen ist genau ein Dart oder Fehlwurf erlaubt.');
+        g.hits=[{...parseHit(action.label||'0'),id:action.id,credit:0,distance:action.distance,source:action.source}];
+        g.visitDone=true;continue;
+      }
       if(action.type==='end'){
         if(!g.hits.length) throw Error('Diese Aufnahme hat noch keinen Dart.');
         g.rows.push({leg:g.leg,player:p,hits:g.hits,points:g.bust?0:earned,start:atStart,bust:g.bust,checkout:g.legWinner===p?atStart:0});
         if(g.legWinner!==null) finishLeg();
-        else g.player=(p+1)%config.names.length;
+        else if(limit&&g.legDarts.every(n=>n>=limit)){
+          g.turn++;beginBull('limit',Array.from({length:config.names.length},(_,i)=>(g.starter+i)%config.names.length));continue;
+        }else{
+          g.player=(p+1)%config.names.length;
+          while(limit&&g.legDarts[g.player]>=limit)g.player=(g.player+1)%config.names.length;
+        }
         g.turn++;
         resetVisit();
         continue;
       }
 
-      if(g.hits.length===3 || g.bust || g.legWinner!==null) throw Error('Die Aufnahme ist beendet.');
+      if(action.type!=='hit'||g.hits.length===3 || g.bust || g.legWinner!==null || g.visitDone) throw Error('Die Aufnahme ist beendet.');
       const hit=parseHit(action.label);
       if(!hit) throw Error('Ungültiger Dart.');
       if(hit.double) g.entered[p]=true;
       const credit=g.entered[p]?hit.points:0;
       const remaining=g.rest[p]-credit;
       g.hits.push({...hit,id:action.id,credit,source:action.source});
+      g.legDarts[p]++;if(limit&&g.legDarts[p]>=limit)g.visitDone=true;
       if(remaining<0 || (config.doubleOut && (remaining===1 || (remaining===0 && !hit.double)))){
         g.bust=true;
         g.rest[p]=atStart;
@@ -183,17 +221,10 @@
       g.rest[p]=remaining;
       earned+=credit;
       if(remaining===0){
-        g.legWinner=p;
-        g.legs[p]++;
-        g.totalLegs[p]++;
-        if(g.legs[p]>=config.legs){
-          g.setWinner=p;
-          g.sets[p]++;
-          if(g.sets[p]>=config.sets)g.winner=p;
-        }
+        awardLeg(p);
       }
     }
-    g.live=g.hits.length ? {leg:g.leg,player:g.player,hits:g.hits,points:g.bust?0:earned,start:atStart,bust:g.bust,checkout:g.legWinner===g.player?atStart:0} : null;
+    g.live=!g.bull&&g.hits.length ? {leg:g.leg,player:g.player,hits:g.hits,points:g.bust?0:earned,start:atStart,bust:g.bust,checkout:g.legWinner===g.player?atStart:0} : null;
     return g;
   }
 
@@ -227,6 +258,7 @@
     ...Array.from({length:20},(_,i)=>'D'+(20-i)),'25','Bull'].map(parseHit);
   const routeCache=new Map();
   function checkout(points,darts,doubleOut) {
+    if(!Number.isInteger(points)||!Number.isInteger(darts)||darts<1||darts>3)return [];
     const id=[points,darts,doubleOut].join('/');
     if(!routeCache.has(id))routeCache.set(id,findCheckout(points,darts,doubleOut));
     return routeCache.get(id);
@@ -244,7 +276,15 @@
     }
     return [];
   }
-  const api={practiceNames,targets,botShot,parseHit,play,key,statistics,checkout};
+  function availableCheckout(g){
+    if(g.bull||g.winner!==null||g.legWinner!==null||g.bust||!g.entered[g.player]||g.visitDone)return [];
+    const limit=g.config.bullLimitEnabled&&g.config.names.length>1?g.config.bullLimit:Infinity;
+    const available=Math.min(3-g.hits.length,limit-(g.legDarts?.[g.player]||0));
+    for(let n=1;n<=available;n++){const route=checkout(g.rest[g.player],n,g.config.doubleOut);if(route.length)return route;}
+    return [];
+  }
+  const api={availableCheckout,practiceNames,targets,botShot,parseHit,play,key,statistics,checkout};
   if(typeof module!=='undefined')module.exports=api;
   else root.DartGame=api;
 })(globalThis);
+

@@ -77,16 +77,20 @@
       (!filter.session||filter.session===item.id) &&
       (!filter.since||(item.date&&item.date>=filter.since)) &&
       (!filter.until||(item.date&&item.date<filter.until)));
+    const finishedRows=item=>[
+      ...item.visits.filter(visit=>visit.checkout).map(visit=>({date:visit.date,key:item.id+'/'+visit.leg})),
+      ...(item.match?.bullHistory||[]).filter(b=>b.reason==='limit'&&b.winner!==null).map(b=>({date:parseDate(b.at)||item.date,key:item.id+'/'+b.leg}))
+    ];
     const chosen=new Set();
     if(filter.legs){
-      const ordered=matches.flatMap(item=>item.visits.filter(visit=>visit.checkout).reverse().map(visit=>({date:visit.date,key:item.id+'/'+visit.leg})))
+      const ordered=matches.flatMap(finishedRows)
         .sort((a,b)=>(b.date?.valueOf()||0)-(a.date?.valueOf()||0));
       for(const row of ordered.slice(0,filter.legs))chosen.add(row.key);
     }
     const parts=matches.filter(item=>!item.legacy).map(item=>({...item,visits:item.visits.filter(visit=>
       (!filter.player||visit.playerName===filter.player)&&(!filter.legs||chosen.has(item.id+'/'+visit.leg)))}));
     const visits=parts.flatMap(item=>item.visits);
-    const finished=new Set(matches.flatMap(item=>item.visits.filter(visit=>visit.checkout).map(visit=>item.id+'/'+visit.leg)));
+    const finished=new Set(matches.flatMap(finishedRows).map(row=>row.key));
     const legs=new Set(visits.map(visit=>visit.sessionId+'/'+visit.leg).filter(key=>finished.has(key))).size;
     return {parts,legacy:filter.legs?[]:matches.filter(item=>item.legacy),visits,legs};
   }
@@ -174,3 +178,4 @@
   const api={sectors,doubles,targets,center,ray,fieldName,fieldAt,sessions,select,summarize,chooseHits,accuracy,modeKey,trends};
   if(typeof module!=='undefined')module.exports=api;else root.CrazyStatsData=api;
 })(globalThis);
+

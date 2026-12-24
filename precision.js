@@ -131,7 +131,8 @@
      const original=options.find(o=>o.label===chosen.label);
      if(original){top=original;certainty=Math.min(certainty,original.share)}
    }
-   const point=top.label===chosen.label&&!joint&&!chosen.partial?chosen.point:top.point;
+   const point=top.label===chosen.label&&!joint&&!chosen.partial?chosen.point:
+     field(v.center)===top.label?v.center:top.point;
    // Do not display a spurious 100% in a conflict. Show the alternatives
    // from both cameras and keep an uncertain shot in the review queue.
    const other=chosen===first?second:first;
@@ -154,8 +155,9 @@
    }
    const review=conflict?'Kameras weichen ab':certainty<.6?'Feld offen':certainty<.8?'Nach Aufnahme prüfen':
      v.cover>0?'Spitze teilweise verdeckt':certainty<.95?'Nahe am Draht':chosen.review;
-   return {...chosen,point,position:point,label:top.label,odds,certainty,joint,review,confirmation:certainty<.6};
+   return {...chosen,point,position:point,cloud:clean(v)||chosen.cloud,label:top.label,odds,certainty,joint,review,confirmation:certainty<.6};
  }
  const api={valid,clean,estimate,distribution,combine,resolve,grade};
  if(typeof module==='object')module.exports=api;else root.FrogPrecision=api;
 })(globalThis);
+

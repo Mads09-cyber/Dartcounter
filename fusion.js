@@ -1,10 +1,11 @@
 (function(root){
   function fusion({commit,turn,onRefine,resolve,wait=460,late=2200}){
-    let pending=[],recent=[],active=new Set(),epoch=turn(),lagB=0;
+    let pending=[],recent=[],active=new Set(),seen=new Set(),epoch=turn(),lagB=0;
     const distance=(a,b)=>Math.hypot(a.point[0]-b.point[0],a.point[1]-b.point[1]);
     function reset(){
       pending=[];
       recent=[];
+      seen.clear();
       epoch=turn();
       lagB=0;
     }
@@ -14,16 +15,16 @@
       hit={...hit,rawStart:hit.start,start:hit.start-(hit.camera==='B'?lagB:0),at:now};
       recent=recent.filter(item=>now-item.at<late);
       // Exact retransmits must never consume the next throw, even from the same camera.
-      if(hit.shotId&&(pending.some(x=>x.camera===hit.camera&&x.shotId===hit.shotId)||
-        recent.some(item=>item.ids.some(([cam,id])=>cam===hit.camera&&id===hit.shotId))))return;
-      const duplicate=recent.find(item=>{
+      if(hit.shotId){const id=hit.camera+':'+hit.shotId;if(seen.has(id))return;seen.add(id);}
+      const duplicate=recent.filter(item=>{
         if(item.turn!==hit.turn||item.cameras.has(hit.camera))return false;
+        if(pending.some(p=>p.camera!==hit.camera&&Math.abs(p.start-hit.start)+60<Math.abs(item.start-hit.start)))return false;
         const timeGap=Math.abs(item.start-hit.start);
         const separation=distance(item,hit);
         // A delayed report of the same impact can differ by one field in the other view.
-        return timeGap<=100||(timeGap<=350&&separation<=Math.max(14,item.error+hit.error))||
+        return timeGap<=100||(timeGap<=350&&separation<=Math.max(14,(item.error||0)+(hit.error||0)))||
           (timeGap<=180&&separation<=28);
-      });
+      }).sort((a,b)=>Math.abs(a.start-hit.start)-Math.abs(b.start-hit.start)||distance(a,hit)-distance(b,hit))[0];
       if(duplicate){
         duplicate.cameras.add(hit.camera);
         duplicate.ids.push([hit.camera,hit.shotId]);
@@ -42,7 +43,7 @@
       while(pending.length){
         const first=pending[0];
         const gap=hit=>Math.abs(hit.start-first.start);
-        const partner=pending.slice(1).filter(hit=>hit.camera!==first.camera&&gap(hit)<=350&&
+        const partner=pending.slice(1).filter(hit=>hit.camera!==first.camera&&gap(hit)<=350&&(gap(hit)<=180||distance(hit,first)<=Math.max(20,(hit.error||0)+(first.error||0)))&&
           !pending.some(other=>other.camera===first.camera&&Math.abs(other.start-hit.start)+60<gap(hit)))
           .sort((a,b)=>gap(a)-gap(b))[0];
         if(!partner&&active.size>1&&now-first.at<wait)return;
@@ -80,4 +81,5 @@
   if(typeof module!=='undefined')module.exports=fusion;
   else root.DartFusion=fusion;
 })(globalThis);
+
 

@@ -20,7 +20,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   byId('review-status').after(confirmVisit);
   function visibleVisit(){
     const visit=game.live||game.rows.at(-1);
-    if(!visit||game.live&&!Scoreboard.locked()||DuoDarts.phase==='review')return [];
+    if(game.bull||!visit||game.live&&!Scoreboard.locked()||DuoDarts.phase==='review')return [];
     return visit.hits.map(hit=>Scoreboard.actions.find(action=>action.id===hit.id))
       .filter(action=>action?.detection?.readings?.some(r=>recent.has(r.shotId))&&
         action.detection.reason!=='Herausgeworfen');
@@ -144,7 +144,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   schedule();
   const welcome=byId('welcome'),shell=document.querySelector('.shell'),start=byId('enter-app');
   const note=byId('voice-info'),audioCache=new Map();
-  let active,sequence=0,visit='';
+  let active,sequence=0,visit='',announcedTurn='',queue=[],running=false;
   const callers={bray:'Russ Bray',dartcall:'DartCall 2007'};
   for(const [id,title] of Object.entries(callers))caller.append(new Option(title,id));
   const pref=load('cf-caller-24',load('cf-caller-20','bray'));
@@ -161,7 +161,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     byId('caller-retry').textContent=msg==='Bitte unter Match-Caller die Stimmen laden.'?'Stimmen laden':'Ton prüfen · 100 anhören';
   }
   function stop(){
-    ++sequence;
+    ++sequence;queue=[];running=false;
     if(note.textContent==='Ansage lädt …')report('');
     if(active){try{active.stop()}catch{}active=null}
     releasePlayback?.();releasePlayback=null;
@@ -282,7 +282,15 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     for(const key of [maxClip,winClip])sound(key).catch(()=>{});
   }
   async function play(id,n,token){
-    const data=id===maxClip||id===winClip?await sound(id):(await bank())(id,n);
+    if(id.startsWith('require:')){
+      if(!await getEventClip('require')||token!==sequence||Number(id.slice(8))>=180)return;
+      await play('event:require',null,token);
+      if(token===sequence)await play(caller.value,Number(id.slice(8)),token);
+      return;
+    }
+    const event=id.startsWith('event:');
+    const data=event?await getEventClip(id.slice(6)):id===maxClip||id===winClip?await sound(id):(await bank())(id,n);
+    if(!data)return;
     if(token!==sequence||document.hidden)return;
     report('');
     if(mediaURL)URL.revokeObjectURL(mediaURL);
@@ -306,17 +314,78 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
       });
     }
   }
+  // The original private pack contains only numeric scores, not event speech.
+  // Import existing, authorized clips per voice. Never download or imitate a voice.
+  const eventNames={'game-on':'Game on','player':'Your throw','require':'You require','game-shot':'Game Shot','set-shot':'Set Shot','match-shot':'Match Shot'};
+  const eventMemory=new Map(),eventCache='cf-caller-events-v25';
+  const eventSelect=byId('caller-event'),eventFile=byId('caller-event-file');
+  Object.entries(eventNames).forEach(([key,name])=>eventSelect.append(new Option(name,key)));
+  const eventKey=(voice,key)=>'./cf-event-'+voice+'-'+key+'.mp3';
+  async function getEventClip(key){
+    const path=eventKey(caller.value,key);
+    if(eventMemory.has(path))return eventMemory.get(path);
+    try{
+      const cached=await (await caches.open(eventCache)).match(path);
+      if(cached){const data=await cached.arrayBuffer();eventMemory.set(path,data);return data}
+    }catch{}
+    return null;
+  }
+  async function eventStatus(){
+    if(!caller.value){byId('caller-event-status').textContent='Zuerst eine Stimme auswählen.';return;}
+    const voice=caller.value,key=eventSelect.value,available=await getEventClip(key);
+    if(voice===caller.value&&key===eventSelect.value)byId('caller-event-status').textContent=available?'Ansage auf diesem Gerät verfügbar.':'Noch keine Audiodatei · Ansage erscheint als Text.';
+  }
+  byId('caller-event-open').onclick=()=>{if(caller.value)eventFile.click();else eventStatus()};
+  eventSelect.onchange=eventStatus;
+  eventFile.onchange=async()=>{
+    const f=eventFile.files?.[0],voice=caller.value,key=eventSelect.value;eventFile.value='';
+    if(!f||!voice)return;
+    if(f.size<10||f.size>8*1024*1024||!(/audio\/mpeg/i.test(f.type)||/\.mp3$/i.test(f.name))){
+      byId('caller-event-status').textContent='Bitte eine autorisierte MP3 bis 8 MB auswählen.';return;
+    }
+    const data=await f.arrayBuffer(),path=eventKey(voice,key);
+    eventMemory.set(path,data);
+    try{await (await caches.open(eventCache)).put(path,new Response(data,{headers:{'Content-Type':'audio/mpeg'}}));}
+    catch{}
+    eventStatus();
+  };
+  function enqueue(...items){
+    if(!caller.value||document.hidden)return;
+    queue.push(...items);
+    const text=items.map(item=>item.text).filter(Boolean).join(' · ');if(text)byId('caller-live').textContent=text;
+    if(!running)drain();
+  }
+  async function drain(){
+    running=true;const token=sequence;
+    while(token===sequence&&queue.length&&!document.hidden){
+      const item=queue.shift();
+      try{await play(item.id,item.n,token);}
+      catch(err){if(token===sequence)report(err?.message==='missing'?'Bitte unter Match-Caller die Stimmen laden.':'Ton konnte nicht starten. Bitte erneut antippen.');}
+    }
+    if(token===sequence)running=false;
+  }
   function call(n,final=false){
-    if(!caller.value)return;
-    stop();const token=sequence;
-    const id=n===180?maxClip:caller.value;
-    report('');
-    if(id!==maxClip)note.textContent='Ansage lädt …';
-    play(id,n,token).catch(err=>{if(!final)throw err}).then(()=>{
-      if(final&&sequence===token&&!document.hidden)return play(winClip,null,token);
-    }).catch(err=>{
-      if(token===sequence)report(err?.message==='missing'?'Bitte unter Match-Caller die Stimmen laden.':'Ton konnte nicht starten. Bitte erneut antippen.');
-    });
+    enqueue({id:n===180?maxClip:caller.value,n,text:String(n)},...(final?[{id:winClip}]:[]));
+  }
+  function eventClip(key,text=eventNames[key]){
+    return {id:'event:'+key,text};
+  }
+  function announceTurn(newLeg=false){
+    if(game.bull||game.winner!==null||game.hits.length||!caller.value)return;
+    const turnId=DartGame.key(game);
+    if(announcedTurn===turnId)return;
+    announcedTurn=turnId;
+    const items=[];
+    if(newLeg)items.push(eventClip('game-on'));
+    items.push(eventClip('player',config.names[game.player]+' · Your throw'));
+    const route=DartGame.availableCheckout(game);
+    if(route.length){
+      const value=game.rest[game.player];
+      // Only pair the number with a real, imported "You require" prefix.
+      // Otherwise retain the complete announcement as text.
+      items.push({id:'require:'+value,text:'You require '+value});
+    }
+    enqueue(...items);
   }
   const giftKey='cf-luuk-gift-24';
   function greeting(gift){
@@ -334,16 +403,17 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   start.onclick=()=>{
     if(welcome.classList.contains('gift'))save(giftKey,true);
     welcome.hidden=true;shell.inert=false;document.body.classList.remove('at-start');
-    unlock();prepareCaller();window.dispatchEvent(new Event('cf-enter'));bot();
+    unlock();prepareCaller();window.dispatchEvent(new Event('cf-enter'));if(!actions.length&&!config.mode)announceTurn(true);bot();
   };
   function sample(){
-    unlock();prepareCaller();
+    stop();unlock();prepareCaller();
     if(caller.value)call(100);
   }
   caller.onchange=()=>{
     stop();save('cf-caller-24',caller.value);
-    sample();
+    sample();eventStatus();
   };
+  eventStatus();
   preview.disabled=!caller.value;
   preview.onclick=sample;
   byId('caller-retry').onclick=()=>{
@@ -353,23 +423,52 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   byId('manual').addEventListener('submit',unlock,true);
   document.addEventListener('click',()=>{if(welcome.hidden&&caller.value&&fallbackCtx?.state!=='running')unlock()},true);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+  let lastLeg=game.leg,lastWinner=game.winner,lastBull=!!game.bull,deferredFinish=null;
+  function finishCall(set,match){enqueue(eventClip('game-shot'),...(set?[eventClip('set-shot')]:[]),...(match?[eventClip('match-shot'),{id:winClip}]:[]));}
+  window.addEventListener('camera-match-cleared',()=>{if(deferredFinish&&game.winner!==null&&game.live?.checkout){finishCall(deferredFinish.set,true);deferredFinish=null;}});
   function announce(kind){
-    if(kind==='start'){stop();visit='';return}
-    if(kind==='change'||kind==='undo'){stop();return}
-    if(!welcome.hidden||!caller.value||document.hidden||!['hit','end'].includes(kind))return;
-    if(config.mode&&config.mode!=='x01'){
-      if(kind==='hit'&&game.winner!=null&&config.mode!=='segment'){
-        stop();play(winClip,null,sequence).catch(()=>{});
-      }
+    const previousLeg=lastLeg,wasBull=lastBull,previousWinner=lastWinner;
+    lastLeg=game.leg;lastWinner=game.winner;lastBull=!!game.bull;
+    if(kind==='start'){
+      stop();visit='';announcedTurn='';deferredFinish=null;
+      if(welcome.hidden&&!config.mode)announceTurn(true);
       return;
     }
+    if(kind==='change'||kind==='undo'){stop();announcedTurn='';deferredFinish=null;return}
+    if(!welcome.hidden||!caller.value||document.hidden||!['hit','end'].includes(kind))return;
+    if(config.mode&&config.mode!=='x01'){
+      if(kind==='hit'&&game.winner!=null&&config.mode!=='segment')enqueue({id:winClip});
+      return;
+    }
+    if(wasBull&&!game.bull){
+      const decided=game.bullHistory?.at(-1);
+      if(decided?.reason==='limit'){
+        const set=game.winner!==null||game.leg!==previousLeg&&game.legs.every(n=>n===0);
+        finishCall(set,game.winner!==null&&previousWinner===null);
+      }
+      if(game.winner===null)announceTurn(true);
+      return;
+    }
+    if(game.bull)return;
     const row=kind==='end'?game.rows.at(-1):game.live;
-    if(!row||!row.hits.length||(kind==='hit'&&!locked()))return;
-    const key=row.hits[0].id;
-    if(!key||key===visit)return;
-    visit=key;
-    if(row.hits.some(h=>h.source==='korrigiert'))return;
-    call(row.bust?0:row.points,game.winner!==null);
+    if(kind==='end'&&deferredFinish){
+      if(row?.checkout&&row.hits[0]?.id===deferredFinish.key)finishCall(deferredFinish.set,deferredFinish.match);
+      deferredFinish=null;
+    }
+    if(row&&row.hits.length&&(kind==='end'||locked())){
+      const key=row.hits[0].id;
+      if(key&&key!==visit){
+        visit=key;
+        if(!row.hits.some(h=>h.source==='korrigiert')){
+          if(row.checkout){
+            const set=game.setWinner!==null,match=game.winner!==null;
+            if(kind==='hit'&&row.hits.some(awaitingReview))deferredFinish={key,set,match};
+            else finishCall(set,match);
+          }else call(row.bust?0:row.points);
+        }
+      }
+    }
+    if(kind==='end')announceTurn(game.leg!==previousLeg);
   }
   // Keep the existing game forms, validation and start handlers.
   const drill=byId('drill'),form=byId('drill-form');
@@ -406,6 +505,9 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
       if(document.querySelector('dialog[open]'))return bot();
       if(Scoreboard.locked()){
         if(Scoreboard.advance())DuoDarts.reset();
+      }else if(game.bull){
+        const distance=Math.min(170,Math.hypot(Math.random()-.5,Math.random()-.5)*[0,100,60,30][config.bot]);
+        Scoreboard.addBull(distance,'Bot');
       }else Scoreboard.add(DartGame.botShot(game),'Bot');
     },Scoreboard.locked()?1350:850);
   }
@@ -414,3 +516,4 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   new MutationObserver(bot).observe(document.body,{attributes:true,attributeFilter:['data-view']});
   bot();
 })();
+

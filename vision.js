@@ -2,6 +2,20 @@
   const sectors = [20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
   // The four points are at outer double wire, in the order 20, 6, 3, 11.
   function calibrate(points,targets=[[0,-170],[170,0],[0,170],[-170,0]]) {
+    if(points.length!==targets.length||points.length<4||[...points,...targets].some(p=>!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite)))throw Error('Ungültige Kalibrierpunkte.');
+    // Center and scale both coordinate systems before solving. This avoids
+    // unstable normal equations with large pixel coordinates or oblique cameras.
+    function norm(list){
+      const center=list.reduce((a,p)=>[a[0]+p[0]/list.length,a[1]+p[1]/list.length],[0,0]);
+      const rms=Math.sqrt(list.reduce((a,p)=>a+(p[0]-center[0])**2+(p[1]-center[1])**2,0)/list.length);
+      if(rms<1e-8)throw Error('Kalibrierpunkte liegen zu nah beieinander.');
+      const factor=Math.SQRT2/rms;
+      return {points:list.map(p=>p.map((v,i)=>(v-center[i])*factor)),center,factor};
+    }
+    const a=norm(points),b=norm(targets),map=solve(a.points,b.points);
+    return (x,y)=>map((x-a.center[0])*a.factor,(y-a.center[1])*a.factor).map((v,i)=>v/b.factor+b.center[i]);
+  }
+  function solve(points,targets) {
     const rows = points.flatMap(([x,y], i) => {
       const [u,v] = targets[i];
       return [[x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v]];
@@ -28,7 +42,7 @@
   }
   function score(x,y) {
     const radius=Math.hypot(x,y);
-    if(radius>170) return [0,'Fehlwurf',false];
+    if(!Number.isFinite(radius)||radius>170) return [0,'Fehlwurf',false];
     if(radius<=6.35) return [50,'Bull',true];
     if(radius<=15.9) return [25,'Outer Bull',false];
     const sector=sectors[(Math.round(Math.atan2(x,-y)*10/Math.PI)+20)%20];
@@ -40,7 +54,7 @@
     const project=calibrate(board,image);
     const [c,f]=project(0,0);
     // Invert the same projective transform so the overlay and scoring agree.
-    const probes=[[0,0],[170,0],[0,170],[-170,-170]];
+    const probes=[[0,-170],[170,0],[0,170],[-170,0]];
     const map=calibrate(probes.map(point=>project(...point)),probes);
     const residuals=board.map(([x,y],i)=>{
       const [u,v]=map(...image[i]);
@@ -218,9 +232,9 @@
 
     // At an overlap, the new shaft can share a component with pixels that
     // moved on the old dart. Look again using only newly covered pixels.
-    for(let i=0;i<novel.length;i++)novel[i]=novel[i]?threshold:0;
+    const novelMask=Uint8Array.from(novel,v=>v?threshold:0);
     let hidden=null;
-    for(const pixels of regions(novel,width,height,threshold,7)){
+    for(const pixels of regions(novelMask,width,height,threshold,7)){
       const part=componentTip(pixels,width,direction,{minLength:6,ratio:4,alignment:options.alignment});
       if(!part)continue;
       if(tracks.some(track=>nearTrackedTip(part,track))){
@@ -352,3 +366,4 @@
   if(typeof module!=='undefined') module.exports=api;
   else root.Darts=api;
 })(globalThis);
+
