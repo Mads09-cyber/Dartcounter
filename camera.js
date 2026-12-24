@@ -66,6 +66,7 @@ const diagnostics=document.createElement('p');
 diagnostics.className='muted';
 caption.after(diagnostics);
 let stabilize=null,analysisCost=0,workerRetry=0;
+let retryObservation=false;
 let sampleStart=0,frames=0,boardInfo='';
 function updateDiagnostics(now){
   frames++;
@@ -317,39 +318,63 @@ let recoveryChannel, outgoingSender, captureRequest=null, outgoingRecoveryAt=-In
 let geometry=null, driftFrames=0, verifyFrames=0;
 let changed,novel;
 let analysisBusy=false,analysisEpoch=0,analysisError=false,analysisAt=-Infinity;
-let visionWorker=null,workerRequest=0,workerPending=null;
+let analysisTask=0,analysisRetryAt=0,analysisFailures=0;
+let visionWorker=null,workerRequest=0,workerPending=null,workerFallbackUntil=0;
+const fallbackSearch=Darts.createFrameSearch();
 function disposeWorker(){
-  visionWorker?.terminate();visionWorker=null;
+  const old=visionWorker;visionWorker=null;
+  old?.terminate();
   if(workerPending){const pending=workerPending;workerPending=null;clearTimeout(pending.timer);pending.reject(Error('Analyse zurückgesetzt'));}
 }
 function searchDart(change,w,h,threshold,direction,options){
+  if(performance.now()<workerFallbackUntil){
+    return Promise.resolve(fallbackSearch(change,w,h,threshold,direction,options));
+  }
   if(!visionWorker){
-    visionWorker=new Worker('vision-worker.js?v=25.0');
-    visionWorker.onmessage=({data})=>{
+    const current=visionWorker=new Worker('vision-worker.js?v=25.1');
+    current.onmessage=({data})=>{
+      if(current!==visionWorker)return;
       const pending=workerPending;
       if(!pending||data.request!==pending.request)return;
       workerPending=null;clearTimeout(pending.timer);
       if(data.error)pending.reject(Error(data.error));else pending.resolve(data);
     };
-    visionWorker.onerror=()=>disposeWorker();
+    current.onerror=()=>{if(current===visionWorker)disposeWorker();};
+    current.onmessageerror=current.onerror;
   }
   return new Promise((resolve,reject)=>{
     const request=++workerRequest;
-    const timer=setTimeout(()=>disposeWorker(),3500);
+    const timer=setTimeout(()=>{if(workerPending?.request===request)disposeWorker();},3500);
     workerPending={request,resolve,reject,timer};
     try{visionWorker.postMessage({request,change,width:w,height:h,threshold,direction,options},
       [change.buffer,options.novel.buffer]);}
     catch(error){clearTimeout(timer);workerPending=null;reject(error);}
   });
 }
+// An analysis failure is recoverable. Keep calibration, accepted darts and the
+// last trusted reference; never manufacture a new empty board mid-visit.
 function analysisFailed(error){
-  analysisError=true;resetArm();
-  hub().disconnect(id);
-  candidate=null;motionWindow=0;previous=null;
-  status('Trefferanalyse pausiert. Tippe auf „Referenz erneuern“.');
-  detectStatus('Analysefehler · Livebild bleibt aktiv','error');
-  diagnostics.textContent='Analysefehler: '+String(error?.message||error);
+  analysisEpoch++;analysisTask++;analysisBusy=false;
+  disposeWorker();changed=novel=null;endSearch();
+  analysisError=true;
+  analysisRetryAt=performance.now()+Math.min(4000,300*2**Math.min(4,analysisFailures++));
+  retryObservation=!!empty;
+  hub().feed(id,false);
+  previous=null;quiet=0;clearFrames=0;clearConfirmed=false;loss=null;
+  if(!empty&&transform&&!marking&&!joinAfterVisit&&!analysisPaused){
+    armPending=true;armedVerify=false;samples=[];armButton.disabled=true;
+    armRequestedAt=performance.now();
+  }else if(armPending){samples=[];armRequestedAt=performance.now();}
+  status('Trefferanalyse wird automatisch wiederhergestellt.');
+  detectStatus('Analyse wird neu gestartet','checking');
+  diagnostics.textContent='Analysefehler (automatischer Neustart): '+String(error?.message||error);
   console.warn('Kamera '+id+' Analyse:',error);
+}
+function resumeAnalysis(now){
+  if(!analysisError)return true;
+  if(now<analysisRetryAt)return false;
+  analysisError=false;analysisAt=-Infinity;
+  return true;
 }
 function signature(image){
   // Local differences around the calibrated wires ignore global brightness offsets.
@@ -414,7 +439,7 @@ let lastFresh=0, lastRecovery=0, stalled=false, firstFrame=false, reconnectSent=
 const status=message=>{if(byId('status').textContent!==message)byId('status').textContent=message;};
 
 function confirmManualClear(){
-  if(!empty||!transform||analysisPaused||analysisError)return;
+  if(!empty||!transform||analysisPaused)return;
   analysisEpoch++;disposeWorker();deepAttempt=null;
   awaitingClear=true;rearmRequested='capture';canSetEmptyReference=false;
   clearFrames=0;clearConfirmed=false;candidate=null;motionWindow=0;quiet=0;
@@ -460,7 +485,7 @@ function resetVision() {
   joinAfterVisit=false;stopMeasure();automatic=null;autoRms=0;
   remote?.stop();
   resetArm();armRequested=false;analysisPaused=false;liveCheck.textContent='Nur Livebild testen';
-  analysisEpoch++;analysisError=false;disposeWorker();
+  analysisEpoch++;analysisError=false;analysisFailures=0;workerRetry=0;retryObservation=false;analysisTask++;analysisBusy=false;disposeWorker();
   hub().disconnect(id);
   diagnostics.textContent=boardInfo='';
   frames=sampleStart=0;
@@ -478,7 +503,7 @@ function resetVision() {
 }
 async function show(stream,keepCalibration=false,channel=null) {
   remote?.detach();
-  analysisEpoch++;analysisError=false;disposeWorker();
+  analysisEpoch++;analysisError=false;analysisFailures=0;workerRetry=0;retryObservation=false;analysisTask++;analysisBusy=false;disposeWorker();
   hub().disconnect(id);
   if(!keepCalibration){resetVision();loadedCalibration=false;}
   else verifyFrames=4;
@@ -1000,7 +1025,7 @@ function setReference(image, refineCalibration=true){
 function beginReference(){
   if(!transform||marking||analysisPaused)return;
   joinAfterVisit=false;remote?.stop();armRequested=false;
-  analysisEpoch++;disposeWorker();analysisError=false;
+  analysisEpoch++;disposeWorker();analysisError=false;analysisFailures=0;workerRetry=0;retryObservation=false;analysisTask++;analysisBusy=false;
   hub().disconnect(id);resetArm();hub().feed(id,false);
   empty=reference=previous=null;tracked=[];lastPoint=candidate=null;
   movingFrames=clearFrames=motionWindow=quiet=noiseFloor=0;
@@ -1022,7 +1047,7 @@ armButton.onclick=()=>{
   if(analysisPaused){liveCheck.click();return;}
   if(!transform||marking){status('Starte zuerst die automatische oder manuelle Kalibrierung.');return;}
   if(stalled&&!remote?.active){recoverButton.click();return;}
-  if(tracked.length&&!analysisError){if(!rearmRequested)rearmButton.click();return;}
+  if(tracked.length){if(!rearmRequested)rearmButton.click();return;}
   beginReference();
 };
 // Combine three distinct frames. A few flickering pixels, codec noise and
@@ -1184,45 +1209,77 @@ function dartGone(dart,image,shift){
   return restored>=dart.fingerprint.length*.62?true:null;
 }
 function clearBoard(image,threshold,w,allowRecovery=false){
-  let emptyShift=brightnessOffset(image,empty);
-  if(difference(image,empty,threshold,null,emptyShift)>measuredPixels.length*.035){
-    const normalized=correctExposure(image,empty);
-    if(normalized){image=normalized;emptyShift=brightnessOffset(image,empty);}
-  }
-  let restored=0,present=0;
-  for(const dart of tracked){
-    const gone=dartGone(dart,image,emptyShift);
-    if(gone===false)present++;
-    if(gone===true)restored++;
-  }
-  // A stale fingerprint may survive a tiny registration shift. Only the
-  // stricter aligned empty-board check can override it, never broad motion.
-  function recover(){
-    if(!allowRecovery||!window.DartClearModel)return false;
-    if(restored===tracked.length)return window.DartClearModel.free(image,empty,measuredPixels,w,emptyShift);
-    if(areaInMotion(image,empty,emptyShift,Math.max(52,threshold+12),.018))return false;
-    const f=window.DartClearModel.features(image,empty,measuredPixels,w,emptyShift);
-    return f[0]<Math.log(5)&&f[2]<Math.log(36);
-  }
-  if(present)return recover();
-  if(areaInMotion(image,empty,emptyShift,Math.max(44,threshold+10),.026))return recover();
-  // Look for local clusters. Scattered compression artefacts across the
-  // board must not add up to the silhouette of a remaining dart.
-  const allRestored=restored>0&&restored===tracked.length;
-  const limit=Math.max(26,threshold+(allRestored?12:5));
-  const tileColumns=Math.ceil(w/32);
-  const dense=new Uint16Array(tileColumns*Math.ceil(raw.height/32));
-  for(const i of measuredPixels){
-    if(colorDistance(image,empty,i,emptyShift)<limit)continue;
-    let neighbours=0;
-    for(const delta of [-w,w,-1,1,-w-1,-w+1,w-1,w+1]){
-      if(colorDistance(image,empty,i+delta,emptyShift)>=limit)neighbours++;
+  const shift=brightnessOffset(image,empty);
+  function analyse(frame,offset,aligned=false){
+    let restored=0,present=0;
+    for(const dart of tracked){
+      const gone=dartGone(dart,frame,offset);
+      if(gone===false)present++;
+      if(gone===true)restored++;
     }
-    if(neighbours<3)continue;
-    const tile=Math.floor(i/w/32)*tileColumns+Math.floor((i%w)/32);
-    if(++dense[tile]>=(allRestored?16:12))return recover();
+    // A genuinely visible tracked dart vetoes clearance even if an empty-board
+    // classifier would miss its thin shaft.
+    if(present)return false;
+    const allRestored=tracked.length>0&&restored===tracked.length;
+    if(areaInMotion(frame,empty,offset,Math.max(44,threshold+10),.026))return false;
+    const limit=Math.max(26,threshold+(allRestored?12:5));
+    const cols=Math.ceil(w/32);
+    const dense=new Uint16Array(cols*Math.ceil(raw.height/32));
+    let cluster=false;
+    for(const i of measuredPixels){
+      if(colorDistance(frame,empty,i,offset)<limit)continue;
+      let neighbours=0;
+      for(const delta of [-w,w,-1,1,-w-1,-w+1,w-1,w+1])
+        if(colorDistance(frame,empty,i+delta,offset)>=limit)neighbours++;
+      if(neighbours<3)continue;
+      const tile=Math.floor(i/w/32)*cols+Math.floor((i%w)/32);
+      if(++dense[tile]>=(allRestored?16:12)){cluster=true;break;}
+    }
+    if(!cluster)return true;
+    // Only ignore scattered wire/codec changes on a stationary board. A
+    // tracked object we cannot confidently explain still needs strict evidence.
+    if(!allowRecovery||!window.DartClearModel)return false;
+    const f=window.DartClearModel.features(frame,empty,measuredPixels,w,offset);
+    return allRestored?f[0]<Math.log(9)&&f[2]<Math.log(100):
+      aligned&&f[0]<Math.log(4)&&f[2]<Math.log(28);
   }
-  return true;
+  if(analyse(image,shift))return true;
+  if(!allowRecovery)return false;
+  // A small residual shake can make a stored dart footprint overlap a wire.
+  // Estimate translation from widely distributed reference pixels, not from
+  // the darts. Only use a correction when it substantially improves the
+  // whole-board agreement and then recheck BOTH footprints and local objects.
+  const h=raw.height,stride=Math.max(1,Math.floor(measuredPixels.length/1700));
+  const probes=[];
+  for(let n=0;n<measuredPixels.length;n+=stride){
+    const i=measuredPixels[n],x=i%w,y=Math.floor(i/w);
+    if(x>=3&&x<w-3&&y>=3&&y<h-3)probes.push(i);
+  }
+  if(probes.length<80)return false;
+  function cost(dx,dy){
+    const delta=dx+dy*w;let sum=0;
+    for(const i of probes){
+      const k=i*4,j=(i+delta)*4;
+      sum+=Math.min(60,Math.max(Math.abs(image[j]-empty[k]-shift[0]),
+        Math.abs(image[j+1]-empty[k+1]-shift[1]),Math.abs(image[j+2]-empty[k+2]-shift[2])));
+    }
+    return sum/probes.length;
+  }
+  const initial=cost(0,0);
+  if(initial<3)return false;
+  let best=initial,dx=0,dy=0;
+  for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++){
+    if(!x&&!y)continue;
+    const error=cost(x,y);
+    if(error<best){best=error;dx=x;dy=y;}
+  }
+  if((!dx&&!dy)||best>initial*.7||best>18)return false;
+  const aligned=image.slice(),left=Math.max(0,-dx),right=Math.min(w,w-dx);
+  for(let y=Math.max(0,-dy);y<Math.min(h,h-dy);y++){
+    const start=((y+dy)*w+left+dx)*4;
+    aligned.set(image.subarray(start,start+(right-left)*4),(y*w+left)*4);
+  }
+  return analyse(aligned,brightnessOffset(aligned,empty),true);
 }
 function watchForFall(image,threshold,w,turn,broadMotion){
   if(!hub().knock||!tracked.length||awaitingClear||rearmRequested||turnLocked()||hub().hold){
@@ -1312,13 +1369,26 @@ function possibleBounce(image,delta,threshold,now){
   return true;
 }
 async function observe(image,w,h,epoch) {
+  const actualImage=image;
+  // Compare all motion, dart fingerprints and clear-board evidence in the
+  // same exposure space. Keep the original frame for saturated-reflection
+  // checks and explicit manual reference capture.
+  if(empty&&!armPending&&rearmRequested!=='capture'){
+    const offset=brightnessOffset(image,empty);
+    const stride=Math.max(1,Math.floor(measuredPixels.length/1700));let changed=0,probed=0;
+    for(let n=0;n<measuredPixels.length;n+=stride){
+      probed++;if(colorDistance(image,empty,measuredPixels[n],offset)>=24)changed++;
+    }
+    if(changed>probed*.025)image=correctExposure(image,empty)||image;
+  }
   try{
-    await processObservation(image,w,h,epoch);
+    await processObservation(image,w,h,epoch,actualImage);
+    return image;
   }finally{
     if(epoch===analysisEpoch&&!motionWindow)endSearch();
   }
 }
-async function processObservation(image,w,h,epoch) {
+async function processObservation(image,w,h,epoch,actualImage=image) {
   if(armPending){referenceFrame(image);return;}
   if(cameraState.textContent==='Analyse wird neu gestartet')detectStatus('Erkennung bereit','ready');
   if(!previous||!empty)return;
@@ -1349,14 +1419,22 @@ async function processObservation(image,w,h,epoch) {
   const motionThreshold=tracked.length?Math.max(6,Math.floor(minPixels*.3)):
     Math.max(8,Math.floor(minPixels*.55));
   const frameTime=performance.now();
-  if(!motionWindow||frameTime-onset>1300||shotTurn!==observationTurn)endSearch();
+  const searchLimit=candidate?Math.min(3800,Math.max(1800,analysisCost*9)):Math.max(1300,Math.min(2700,analysisCost*7));
+  if(!motionWindow||frameTime-onset>searchLimit||shotTurn!==observationTurn)endSearch();
+  if(retryObservation&&!motionWindow&&!awaitingClear&&!rearmRequested&&!turnLocked()&&!hub().hold){
+    // A worker can fail after impact but before the stable tip is committed.
+    // Retry once against the unchanged accepted-dart reference.
+    hub().feed(id,true);
+    onset=frameTime;shotTurn=observationTurn;motionWindow=18;
+    retryObservation=false;
+  }
   if(still>=motionThreshold){
     if(!motionWindow){onset=frameTime;shotTurn=observationTurn;motionWindow=18;}
   }else if(motionWindow)motionWindow--;
   // Coherent motion blocks the shape search while hands obscure the board.
   const broadMotion=still>measuredPixels.length*.012 &&
     areaInMotion(motionImage,previous,illumination,Math.max(45,threshold+12),.008);
-  if(broadMotion){recentHand=frameTime;rebound=null;deepAttempt=null;}
+  if(broadMotion){recentHand=frameTime;rebound=null;deepAttempt=null;retryObservation=false;}
   quiet=broadMotion?0:quiet+1;
   movingFrames=quiet===0?movingFrames+1:0;
   if(movingFrames===10)detectStatus('Große Bildänderung · Blick auf die Scheibe freihalten','checking');
@@ -1375,15 +1453,23 @@ async function processObservation(image,w,h,epoch) {
     const takingReference=rearmRequested==='capture';
     const cleared=takingReference?
       !areaInMotion(image,previous,illumination,Math.max(25,threshold+4),.004):
-      clearBoard(image,threshold,w,quiet>=3&&!rearmRequested&&
-        (still<motionThreshold||(!tracked.length&&awaitingClear&&quiet>=5&&
-         !areaInMotion(image,previous,illumination,Math.max(32,threshold+8),.002))));
+      clearBoard(image,threshold,w,quiet>=3&&rearmRequested!=='capture'&&!broadMotion);
     if(cleared){
       if(!clearConfirmed){
         if(!clearFrames++)clearSince=now;
-        if(clearFrames<5||now-clearSince<(takingReference?650:480))return;
+        if(clearFrames<(takingReference?5:3)||now-clearSince<(takingReference?650:380))return;
         removedThisTurn||=tracked.length>0;
-        setReference(image,takingReference);
+        if(takingReference)setReference(actualImage,true);
+        else {
+          // The confirmed clear frame can have a sub-pixel shift or lighting
+          // change. Do not accumulate these errors by replacing the trusted
+          // empty-board calibration at every player change.
+          endSearch();reference=image;tracked=[];awaitingClear=false;
+          rearmRequested=null;canSetEmptyReference=false;lastPoint=null;
+          clearFrames=0;loss=null;fallHistory=[];recentHand=lastFallFrame=-Infinity;
+          rearmButton.textContent=defaultRearmLabel();
+        }
+        retryObservation=false;
         clearConfirmed=true;
         hub().feed(id,true);
         detectStatus('Scheibe frei · Erkennung bereit','ready');
@@ -1421,17 +1507,8 @@ async function processObservation(image,w,h,epoch) {
     changed.fill(0);
     novel.fill(0);
   }
-  const actualImage=image;
   let referenceShift=brightnessOffset(image,reference);
   let count=difference(image,reference,threshold,changed,referenceShift);
-  if(count>w*h*.045){
-    const normal=correctExposure(image,reference);
-    if(normal){
-      image=normal;changed.fill(0);
-      referenceShift=brightnessOffset(image,reference);
-      count=difference(image,reference,threshold,changed,referenceShift);
-    }
-  }
   const floor=tracked.length?7:minPixels;
   if(rebound){
     const rb=rebound;rebound=null;
@@ -1496,9 +1573,10 @@ async function processObservation(image,w,h,epoch) {
     disposeWorker();
     changed=novel=null;
     candidate=null;
-    if(++workerRetry>2)throw error;
-    detectStatus('Analyse wird neu gestartet','checking');
-    return;
+    if(++workerRetry>=2){
+      workerFallbackUntil=performance.now()+20000;workerRetry=0;
+    }
+    throw error;
   }
   if(epoch!==analysisEpoch)return;
   changed=result.change;novel=result.novel;
@@ -1787,9 +1865,14 @@ function frame(presented=false){
     mirrorMatchPreview();
   }
   const interval=Math.max(motionWindow?78:145,Math.min(240,analysisCost*1.35));
-  if(remote?.running||joinAfterVisit||!transform||analysisPaused||analysisError||analysisBusy||performance.now()-analysisAt<interval)return;
+  if(remote?.running||joinAfterVisit||!transform||analysisPaused)return;
+  const now=performance.now();
+  // A resolved/rejected worker normally releases the task. Recover even if
+  // a platform suspension leaves an async task pending forever.
+  if(analysisBusy&&now-analysisAt>6500)analysisFailed(Error('Analyse-Zeitlimit'));
+  if(!resumeAnalysis(now)||analysisBusy||now-analysisAt<interval)return;
   analysisAt=performance.now();
-  const epoch=analysisEpoch;
+  const epoch=analysisEpoch,task=++analysisTask;
   analysisBusy=true;
   // Yield before reading pixels; allow the preview and touch UI to paint.
   setTimeout(async()=>{
@@ -1799,15 +1882,18 @@ function frame(presented=false){
       const image=pixels.getImageData(0,0,w,h).data;
       if(empty&&stabilize&&!armPending)stabilize(image);
       if(verifyGeometry(image)){
-        await observe(image,w,h,epoch);
-        if(epoch===analysisEpoch)hub().feed(id,Boolean(empty&&!armedVerify&&!awaitingClear&&!rearmRequested));
+        if(empty&&!armedVerify&&!awaitingClear&&!rearmRequested)hub().feed(id,true);
+        const observed=await observe(image,w,h,epoch);
+        if(epoch===analysisEpoch){previous=observed;hub().feed(id,Boolean(empty&&!armedVerify&&!awaitingClear&&!rearmRequested));}
       }
-      if(epoch===analysisEpoch){previous=image;analysedCount++;updateDiagnostics(performance.now());}
+      if(epoch===analysisEpoch){analysisFailures=0;analysedCount++;updateDiagnostics(performance.now());}
     }catch(error){
       if(epoch===analysisEpoch)analysisFailed(error);
     }finally{
-      analysisCost=.85*analysisCost+.15*Math.min(300,performance.now()-analysisAt);
-      analysisBusy=false;
+      if(task===analysisTask){
+        analysisCost=.85*analysisCost+.15*Math.min(600,performance.now()-analysisAt);
+        analysisBusy=false;
+      }
     }
   },0);
 }
@@ -1831,7 +1917,7 @@ setInterval(()=>{
     if(count===lastDecoded)return;
     lastDecoded=count;
     safeFrame(true);
-  }else if(!('requestVideoFrameCallback' in video))safeFrame();
+  }else safeFrame(); // iOS can expose a video callback without a reliable decoded-frame counter.
 },95);
 setInterval(()=>{
   const now=performance.now();
@@ -1892,7 +1978,8 @@ if(phone){
     options,
     resume(){
       // Ignore old candidates and asynchronous worker results across a control gap.
-      analysisEpoch++;disposeWorker();endSearch();
+      analysisEpoch++;analysisTask++;analysisBusy=false;disposeWorker();endSearch();
+      retryObservation=!!empty;
       previous=null;quiet=0;clearFrames=0;clearConfirmed=false;loss=null;
       lastFresh=performance.now();stalled=false;reconnectSent=false;
       if(armPending){samples=[];armRequestedAt=lastFresh;}

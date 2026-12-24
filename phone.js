@@ -52,7 +52,7 @@ window.FrogPhone=(()=>{
        if(ready===feedReady&&lastAnalysis-feedAt<320)return;
        if(post('feed',{ready})){feedAt=lastAnalysis;feedReady=ready;}
      },
-     disconnect(){post('feed',{ready:false});},
+     disconnect(){feedReady=false;feedAt=-Infinity;post('feed',{ready:false});},
      notice(message,state){
        if(!run)return;
        const text=message.slice(0,160);
@@ -112,6 +112,12 @@ window.FrogPhone=(()=>{
        }
        if(m.run!==run||!run)return;
        if(m.type==='advance'){if(m.fresh)engine.newMatch();else engine.advance();}
+       if(m.type==='resume-analysis'){
+         // The existing run has accepted darts and an empty reference.
+         // Resume that run instead of taking a fresh mid-visit reference.
+         engine.resume?.();feedAt=-Infinity;
+         if(preview.paused&&preview.srcObject&&!document.hidden)preview.play().catch(()=>{});
+       }
        if(m.type==='clear-check')engine.check();
        if(m.type==='manual-clear')engine.confirmManualClear();
      });
@@ -127,7 +133,7 @@ window.FrogPhone=(()=>{
    const hub=()=>window.FleetInput||window.DuoDarts;
    let channel=null,run=null,active=false,lastSignal=-Infinity,lastFeed=-Infinity;
    let serial=0,ready=false,dimensions=null,pendingImage=false,error=false;
-   let lastStart=-Infinity,calibration=null;
+   let lastStart=-Infinity,calibration=null,lastResume=-Infinity;
    const canArm=()=>!hub().watchClear&&!hub().hold&&(!!window.FleetInput||(!Scoreboard.locked()&&!Scoreboard.game.hits.length));
    const settings=()=>({turn:hub().turn(),locked:window.FleetInput?.hold??Scoreboard.locked(),test:hub().testing,
      watchClear:hub().watchClear,hold:hub().hold,learning:hub().learning,
@@ -145,7 +151,7 @@ window.FrogPhone=(()=>{
        send(channel,{type:'stop',run});
        hub().disconnect(id);
      }
-     run=null;serial=0;ready=false;error=false;lastFeed=-Infinity;calibration=null;
+     run=null;serial=0;ready=false;error=false;lastFeed=lastResume=-Infinity;calibration=null;
    }
    function detach(){
      stop();channel=null;active=false;dimensions=null;lastSignal=-Infinity;api.link(false);
@@ -248,6 +254,9 @@ window.FrogPhone=(()=>{
    setInterval(()=>{
      if(!channel)return;
      sync();
+     if(run&&now()-lastFeed>3600&&now()-lastSignal<1800&&now()-lastResume>4500){
+       lastResume=now();send(channel,{type:'resume-analysis',run});
+     }
      if(run&&now()-lastFeed>3600&&!error){
        error=true;ready=false;hub().disconnect(id);
        api.state('Kein neues Analysebild vom Handy','error');
@@ -272,4 +281,5 @@ window.FrogPhone=(()=>{
  }
  return {label,sender,receiver};
 })();
+
 
