@@ -145,10 +145,10 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   const welcome=byId('welcome'),shell=document.querySelector('.shell'),start=byId('enter-app');
   const note=byId('voice-info'),audioCache=new Map();
   let active,sequence=0,visit='';
-  const callers={arena:'Arena · Englisch',stage:'Stage · Englisch',deutsch:'Heimspiel · Deutsch'};
+  const callers={bray:'Russ Bray',dartcall:'DartCall 2007'};
   for(const [id,title] of Object.entries(callers))caller.append(new Option(title,id));
-  const pref=load('cf-caller-24',load('cf-caller-20','arena'));
-  caller.value=pref===''?'':Object.prototype.hasOwnProperty.call(callers,pref)?pref:'arena';
+  const pref=load('cf-caller-24',load('cf-caller-20','bray'));
+  caller.value=pref===''?'':pref==='dartcall'?'dartcall':'bray';
   // Keep one browser media element activated by the Start gesture, including on iOS.
   const media=new Audio();
   media.setAttribute('playsinline','');
@@ -158,6 +158,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   function report(msg){
     note.textContent=msg;
     byId('caller-retry').hidden=!msg || !caller.value;
+    byId('caller-retry').textContent=msg==='Bitte unter Match-Caller die Stimmen laden.'?'Stimmen laden':'Ton prüfen · 100 anhören';
   }
   function stop(){
     ++sequence;
@@ -185,8 +186,14 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     return res.arrayBuffer();
   }
   const maxClip='russ_bray_180.mp3',winClip='darts_180_music.mp3';
-  // The bank contains standalone MP3s. No fragments of another score are used.
-  const bankFile='caller24.bin?v=24.0';
+  // The score recordings are imported on the scoring device, never sent to the server.
+  // Sources: soudidier/AutodartsRussBray (6e8afcf) and mischkadb/lidarts
+  // (b44a5ad), DartCall 2007 by Horst Girtew. The separate 180 and win clips stay as before.
+  const packSize=7306203, packHash='fc3c211315d8e867e7915b0a0299a0da615c0ab3c5d89d1ea7622a5791e56f28';
+  const file=byId('cf-pack-file'),pickFile=byId('cf-pack-open'),status=byId('cf-pack-status');
+  const cacheName='crazyfrog-match-caller-24-1';
+  const cacheKey='./cf-private-24-1.bin';
+  let lookup=null;
   function sound(id){
     if(!audioCache.has(id)){
       const task=bytes(id);
@@ -195,41 +202,83 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     }
     return audioCache.get(id);
   }
-  let bankTask;
-  function bank(){
-    if(!bankTask){
-      bankTask=sound(bankFile).then(data=>{
-        const head=4+new DataView(data).getUint32(0,true);
-        if(head>16384||head>data.byteLength)throw Error('Caller-Datei beschädigt');
-        const lengths=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,head-4)));
-        const offsets=new Map();
-        let cursor=head;
-        for(const [key,items] of Object.entries(lengths)){
-          if(!Array.isArray(items)||items.length!==180)throw Error('Caller unvollständig');
-          offsets.set(key,items.map(size=>{
-            if(!Number.isSafeInteger(size)||size<=0)throw Error('Ansage fehlt');
-            const from=cursor;cursor+=size;
-            return [from,cursor];
-          }));
-        }
-        if(cursor!==data.byteLength||Object.keys(callers).some(k=>!offsets.has(k)))throw Error('Caller-Upload unvollständig');
-        return (id,n)=>{
-          const range=offsets.get(id)?.[n];
-          if(!range)throw Error('Ungültiges Ergebnis');
-          return data.slice(...range);
-        };
-      }).catch(err=>{bankTask=null;audioCache.delete(bankFile);throw err;});
+  async function parsePack(data){
+    if(data.byteLength!==packSize)throw Error('size');
+    if(window.crypto?.subtle){
+      const hash=await crypto.subtle.digest('SHA-256',data);
+      if(Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')!==packHash)throw Error('pack');
     }
-    return bankTask;
+    const head=4+new DataView(data).getUint32(0,true);
+    if(head>16384)throw Error('header');
+    const sizes=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,head-4)));
+    const offsets=new Map();
+    const impossible=new Set([163,166,169,172,173,175,176,178,179]);
+    let cursor=head;
+    for(const id of Object.keys(callers)){
+      const items=sizes[id];
+      if(!Array.isArray(items)||items.length!==180)throw Error('index');
+      offsets.set(id,items.map((size,n)=>{
+        if(impossible.has(n)&&size===0)return null;
+        if(!Number.isSafeInteger(size)||size<=0||impossible.has(n))throw Error('clip');
+        const from=cursor;cursor+=size;
+        return [from,cursor];
+      }));
+    }
+    if(cursor!==data.byteLength)throw Error('length');
+    return (id,n)=>{
+      const range=offsets.get(id)?.[n];
+      if(!range)throw Error('Ungültiges Ergebnis');
+      return data.slice(...range);
+    };
+  }
+  function showPack(message){
+    pickFile.textContent=lookup?'Stimmen erneut laden':'Stimmen laden';
+    status.textContent=message;
+  }
+  const restorePack=(async()=>{
+    try{
+      const cached=await (await window.caches.open(cacheName)).match(cacheKey);
+      if(cached){
+        lookup=await parsePack(await cached.arrayBuffer());
+        showPack('Beide Stimmen sind auf diesem Gerät bereit.');
+        return;
+      }
+    }catch{}
+    showPack('Einmalig CRAZYFROG-Caller-24.1.bin auf diesem Gerät auswählen.');
+  })();
+  pickFile.onclick=()=>file.click();
+  file.onchange=async()=>{
+    const chosen=file.files?.[0];
+    file.value='';
+    if(!chosen)return;
+    pickFile.disabled=true;
+    await restorePack;
+    try{
+      if(chosen.size!==packSize)throw Error('wrong');
+      const data=await chosen.arrayBuffer();
+      const available=await parsePack(data);
+      lookup=available;
+      report('');
+      try{
+        const cache=await window.caches.open(cacheName);
+        await cache.put(cacheKey,new Response(data,{headers:{'Content-Type':'application/octet-stream'}}));
+        showPack('Beide Stimmen sind in diesem Browser gespeichert.');
+      }catch{
+        showPack('Stimmen für diese Sitzung bereit. Nach dem Neuladen bitte erneut auswählen.');
+      }
+    }catch{
+      showPack('Bitte die vollständige Datei CRAZYFROG-Caller-24.1.bin auswählen.'+(lookup?' Die bisherigen Stimmen bleiben verfügbar.':''));
+    }finally{pickFile.disabled=false;}
+  };
+  async function bank(){
+    await restorePack;
+    if(!lookup)throw Error('missing');
+    return lookup;
   }
   function prepareCaller(){
-    const id=caller.value;
-    preview.disabled=!id;
+    preview.disabled=!caller.value;
     report('');
-    if(!id)return;
-    note.textContent='Stimme lädt …';
-    bank().then(()=>{if(caller.value===id&&note.textContent==='Stimme lädt …')report('')},
-      ()=>{if(caller.value===id)report('Stimmen fehlen. Bitte caller24.bin prüfen.')});
+    if(!caller.value)return;
     for(const key of [maxClip,winClip])sound(key).catch(()=>{});
   }
   async function play(id,n,token){
@@ -265,7 +314,9 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     if(id!==maxClip)note.textContent='Ansage lädt …';
     play(id,n,token).catch(err=>{if(!final)throw err}).then(()=>{
       if(final&&sequence===token&&!document.hidden)return play(winClip,null,token);
-    }).catch(()=>{if(token===sequence)report('Ton konnte nicht starten. Bitte erneut antippen.')});
+    }).catch(err=>{
+      if(token===sequence)report(err?.message==='missing'?'Bitte unter Match-Caller die Stimmen laden.':'Ton konnte nicht starten. Bitte erneut antippen.');
+    });
   }
   const giftKey='cf-luuk-gift-24';
   function greeting(gift){
@@ -295,7 +346,10 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   };
   preview.disabled=!caller.value;
   preview.onclick=sample;
-  byId('caller-retry').onclick=sample;
+  byId('caller-retry').onclick=()=>{
+    if(!lookup&&note.textContent==='Bitte unter Match-Caller die Stimmen laden.'){file.click();return;}
+    sample();
+  };
   byId('manual').addEventListener('submit',unlock,true);
   document.addEventListener('click',()=>{if(welcome.hidden&&caller.value&&fallbackCtx?.state!=='running')unlock()},true);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});

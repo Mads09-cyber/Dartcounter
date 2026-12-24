@@ -195,7 +195,7 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
   </div>
 </section>
 <section class="view setup-view" data-screen="setup" aria-labelledby="settings-title" hidden>
-  <div class="screen-heading"><h1 id="settings-title">Einstellungen <small style="font-size:14px">v23.8.4</small></h1></div>
+  <div class="screen-heading"><h1 id="settings-title">Einstellungen <small style="font-size:14px">v24.1</small></h1></div>
 <section id="settings-panel" class="panel"><h2>Match konfigurieren</h2>
   <form id="settings">
     <label>Startpunkte<select id="start"><option value="301">301</option><option value="501" selected>501</option><option value="701">701</option></select></label>
@@ -207,7 +207,14 @@ Spieler 2</textarea></label>
     <label>Einstieg<select id="in-rule"><option value="straight">Straight In</option><option value="double">Double In</option></select></label>
     <label>Checkout<select id="out-rule"><option value="double">Double Out</option><option value="straight">Straight Out</option></select></label>
     <label>Zusätzlicher Gegner<select id="bot"><option value="0">Kein Bot</option><option value="1">Bot · Einstieg</option><option value="2">Bot · Liga</option><option value="3">Bot · Profi</option></select></label>
-    <div><label>Match-Caller<select id="caller"><option value="">Aus</option></select></label><button id="test100" type="button" style="margin-top:8px;width:100%">▶ 100 anhören</button><small id="voice-info" role="status"></small></div>
+    <div>
+      <label>Match-Caller<select id="caller"><option value="">Aus</option></select></label>
+      <button id="test100" type="button" style="margin-top:8px;width:100%">▶ 100 anhören</button>
+      <small id="voice-info" role="status"></small>
+      <input id="cf-pack-file" aria-label="Stimmenpaket auswählen" type="file" hidden>
+      <button id="cf-pack-open" class="secondary" type="button" style="margin-top:8px;width:100%">Stimmen laden</button>
+      <small id="cf-pack-status" role="status" style="display:block;margin-top:6px;line-height:1.35"></small>
+    </div>
     <button type="submit" id="restart">Neues Match starten</button>
     <small>Beim Start wird die laufende Partie ersetzt. Abgeschlossene Matches bleiben im Archiv.</small>
     <p id="settings-status" role="status"></p>
@@ -326,7 +333,7 @@ Gast</textarea></label>
   </details>
 </section>
 <section class="view camera-view" data-screen="camera" aria-labelledby="camera-title" hidden>
-  <div class="screen-heading"><h1 id="camera-title">Kamera einrichten <small style="font-size:14px">v23.8.4</small></h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
+  <div class="screen-heading"><h1 id="camera-title">Kamera einrichten <small style="font-size:14px">v24.1</small></h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
 <section id="pairing-panel" class="panel">
   <h2>Kameras koppeln</h2>
   <label>Adresse des Verbindungsdienstes <input id="signal-url" type="url" placeholder="https://dart-signal.example"></label>
@@ -455,7 +462,7 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="stats-ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=23.8.4"></script>
 <script type="application/x-frog" data-app="design.js?v=23.8.2"></script>
-<script type="application/x-frog" data-app="match-tools.js?v=24.0"></script>
+<script type="application/x-frog" data-app="match-tools.js?v=24.1"></script>
 <script type="application/x-frog" data-app="flotte.js?v=23.8.6"></script>
 <script type="application/x-frog" data-app="video-lab.js?v=21.0"></script>
 <dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
