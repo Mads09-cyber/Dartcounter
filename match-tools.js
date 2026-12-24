@@ -145,9 +145,10 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   const welcome=byId('welcome'),shell=document.querySelector('.shell'),start=byId('enter-app');
   const note=byId('voice-info'),audioCache=new Map();
   let active,sequence=0,visit='';
-  caller.append(new Option('Russ Bray','russ'));
-  caller.value=load('cf-caller-20','russ')===''?'':'russ';
-  save('cf-caller-20',caller.value);
+  const callers={arena:'Arena · Englisch',stage:'Stage · Englisch',deutsch:'Heimspiel · Deutsch'};
+  for(const [id,title] of Object.entries(callers))caller.append(new Option(title,id));
+  const pref=load('cf-caller-24',load('cf-caller-20','arena'));
+  caller.value=pref===''?'':Object.prototype.hasOwnProperty.call(callers,pref)?pref:'arena';
   // Keep one browser media element activated by the Start gesture, including on iOS.
   const media=new Audio();
   media.setAttribute('playsinline','');
@@ -184,52 +185,42 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     return res.arrayBuffer();
   }
   const maxClip='russ_bray_180.mp3',winClip='darts_180_music.mp3';
-  // Dani2502/autodarts-caller-russ-bray. Cuts in ms refer to this exact revision.
-  const source='https://raw.githubusercontent.com/Dani2502/autodarts-caller-russ-bray/92f4d70e9c1b65224ad84e9c39f1e50644b15fa5/';
+  // The bank contains standalone MP3s. No fragments of another score are used.
+  const bankFile='caller24.bin?v=24.0';
   function sound(id){
     if(!audioCache.has(id)){
-      const task=bytes(typeof id==='number'?source+id+'.wav':id);
+      const task=bytes(id);
       audioCache.set(id,task);
       task.catch(()=>audioCache.delete(id));
     }
     return audioCache.get(id);
   }
-  function parts(n){
-    if(n<10||(n>=16&&n<=31)||[174,177].includes(n))return [[n,0,1800]];
-    if(n===100)return [[174,0,646]];
-    if(n>100)return [[174,0,873],...parts(n-100)];
-    if(n===10)return [[16,560,630],[20,230,442]];
-    // No recording of eleven or twelve. Read the digits separately.
-    if(n===11||n===12)return [[1,0,625],[n-10,0,930]];
-    const tens=Math.floor(n/10),units=n%10;
-    const fif=[[5,52,174],[6,315,386],[5,34,182]];
-    if(n<16)return [...(n===13?[[30,48,468]]:n===14?[[4,64,495]]:fif),[16,553,1190]];
-    const stem={3:[[30,55,472]],4:[[4,60,509]],5:fif,6:[[16,40,511]],8:[[18,0,300]],9:[[19,50,454]]};
-    const prefix=tens===7?[[174,970,1650]]:[...stem[tens],[30,490,units?810:1100]];
-    return units?[...prefix,[units,0,1100]]:prefix;
-  }
-  async function scoreAudio(n){
-    const cuts=parts(n);
-    const files=await Promise.all(cuts.map(([num])=>sound(num)));
-    const chunks=files.map((file,i)=>{
-      const [,start,end]=cuts[i];
-      const header=new DataView(file);
-      if(header.getUint32(24,true)!==22050||header.getUint32(36)!==0x64617461)throw Error('WAV');
-      return new Int16Array(file,44).slice(Math.round(start*22.05),Math.round(end*22.05));
-    });
-    const length=chunks.reduce((total,x)=>total+x.length,0);
-    const data=new ArrayBuffer(44+length*2),view=new DataView(data);
-    new Uint8Array(data).set(new Uint8Array(files[0],0,44));
-    view.setUint32(4,data.byteLength-8,true);
-    view.setUint32(40,length*2,true);
-    const out=new Int16Array(data,44);
-    let at=0;
-    for(const chunk of chunks){
-      for(let j=0;j<chunk.length;j++){
-        out[at++]=chunk[j]*Math.min(1,j/100,(chunk.length-j-1)/180);
-      }
+  let bankTask;
+  function bank(){
+    if(!bankTask){
+      bankTask=sound(bankFile).then(data=>{
+        const head=4+new DataView(data).getUint32(0,true);
+        if(head>16384||head>data.byteLength)throw Error('Caller-Datei beschädigt');
+        const lengths=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,head-4)));
+        const offsets=new Map();
+        let cursor=head;
+        for(const [key,items] of Object.entries(lengths)){
+          if(!Array.isArray(items)||items.length!==180)throw Error('Caller unvollständig');
+          offsets.set(key,items.map(size=>{
+            if(!Number.isSafeInteger(size)||size<=0)throw Error('Ansage fehlt');
+            const from=cursor;cursor+=size;
+            return [from,cursor];
+          }));
+        }
+        if(cursor!==data.byteLength||Object.keys(callers).some(k=>!offsets.has(k)))throw Error('Caller-Upload unvollständig');
+        return (id,n)=>{
+          const range=offsets.get(id)?.[n];
+          if(!range)throw Error('Ungültiges Ergebnis');
+          return data.slice(...range);
+        };
+      }).catch(err=>{bankTask=null;audioCache.delete(bankFile);throw err;});
     }
-    return data;
+    return bankTask;
   }
   function prepareCaller(){
     const id=caller.value;
@@ -237,16 +228,16 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     report('');
     if(!id)return;
     note.textContent='Stimme lädt …';
-    sound(174).then(()=>{if(caller.value===id&&note.textContent==='Stimme lädt …')report('')},
-      ()=>{if(caller.value===id)report('Stimme konnte nicht geladen werden.')});
-    for(const key of [maxClip,winClip,30,16,6,5,4,20,19,18,1,2,3,7,8,9,0,17,21,22,23,24,25,26,27,28,29,31,177])sound(key).catch(()=>{});
+    bank().then(()=>{if(caller.value===id&&note.textContent==='Stimme lädt …')report('')},
+      ()=>{if(caller.value===id)report('Stimmen fehlen. Bitte caller24.bin prüfen.')});
+    for(const key of [maxClip,winClip])sound(key).catch(()=>{});
   }
   async function play(id,n,token){
-    const data=id==='russ'?await scoreAudio(n):await sound(id);
+    const data=id===maxClip||id===winClip?await sound(id):(await bank())(id,n);
     if(token!==sequence||document.hidden)return;
     report('');
     if(mediaURL)URL.revokeObjectURL(mediaURL);
-    mediaURL=URL.createObjectURL(new Blob([data],{type:id==='russ'?'audio/wav':'audio/mpeg'}));
+    mediaURL=URL.createObjectURL(new Blob([data],{type:'audio/mpeg'}));
     media.src=mediaURL;
     try{
       await new Promise((resolve,reject)=>{
@@ -271,14 +262,26 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     stop();const token=sequence;
     const id=n===180?maxClip:caller.value;
     report('');
-    if(id==='russ')note.textContent='Ansage lädt …';
+    if(id!==maxClip)note.textContent='Ansage lädt …';
     play(id,n,token).catch(err=>{if(!final)throw err}).then(()=>{
       if(final&&sequence===token&&!document.hidden)return play(winClip,null,token);
     }).catch(()=>{if(token===sequence)report('Ton konnte nicht starten. Bitte erneut antippen.')});
   }
+  const giftKey='cf-luuk-gift-24';
+  function greeting(gift){
+    welcome.classList.toggle('gift',gift);
+    byId('welcome-name').innerHTML=gift?'Frohe Weihnachten,<br><span>LUUK!</span>':'Hallo <span>LUUK</span>';
+    byId('gift-letter').hidden=!gift;
+    byId('welcome-line').hidden=gift;
+    byId('show-gift').hidden=gift;
+    start.innerHTML=(gift?'Meine Arena betreten':'Jetzt starten')+' <span aria-hidden="true">→</span>';
+  }
+  greeting(!load(giftKey,false));
+  byId('show-gift').onclick=()=>greeting(true);
   shell.inert=true;welcome.hidden=false;
   document.body.classList.add('at-start');
   start.onclick=()=>{
+    if(welcome.classList.contains('gift'))save(giftKey,true);
     welcome.hidden=true;shell.inert=false;document.body.classList.remove('at-start');
     unlock();prepareCaller();window.dispatchEvent(new Event('cf-enter'));bot();
   };
@@ -287,9 +290,10 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     if(caller.value)call(100);
   }
   caller.onchange=()=>{
-    stop();save('cf-caller-20',caller.value);
+    stop();save('cf-caller-24',caller.value);
     sample();
   };
+  preview.disabled=!caller.value;
   preview.onclick=sample;
   byId('caller-retry').onclick=sample;
   byId('manual').addEventListener('submit',unlock,true);
@@ -313,6 +317,31 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     if(row.hits.some(h=>h.source==='korrigiert'))return;
     call(row.bust?0:row.points,game.winner!==null);
   }
+  // Keep the existing game forms, validation and start handlers.
+  const drill=byId('drill'),form=byId('drill-form');
+  const cards=[...document.querySelectorAll('.training-modes .mode-tile')];
+  function selectTile(id){
+    for(const card of cards)card.classList.toggle('picked',card.id===id);
+  }
+  function reveal(panel){
+    if(document.body.dataset.view==='training')panel.scrollIntoView?.({block:'nearest'});
+  }
+  for(const card of cards){
+    if(card.dataset.drill){
+      card.onclick=()=>{
+        byId('football-config').hidden=byId('segment-config').hidden=true;
+        form.hidden=false;drill.value=card.dataset.drill;drill.onchange();
+        selectTile(card.id);reveal(form);
+      };
+    }else{
+      card.addEventListener('click',()=>{
+        form.hidden=true;selectTile(card.id);
+        const box=byId(card.id==='choose-football'?'football-config':'segment-config');
+        if(!box.hidden)reveal(box);
+      });
+    }
+  }
+  drill.addEventListener('change',()=>selectTile('choose-'+drill.value));
   let timer;
   function bot(){
     clearTimeout(timer);

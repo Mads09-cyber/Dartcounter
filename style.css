@@ -524,3 +524,69 @@ body.at-start{overflow:hidden}
  .arena .player-id{flex-basis:auto}
  .arena .player-head small{width:auto}
 }
+
+/* V24 · Luuks Weihnachtsedition */
+:root{--base:#090c0e;--surface:#151a1d;--panel:#232a2e;--line:#30383d;--text:#f4f6f8;--muted:#a2afb7;--lime:#c3f64a;--warn:#ffb547}
+#welcome{background:linear-gradient(90deg,#090c0e 0%,#090c0ef2 30%,#090c0e93 51%,#090c0e08 81%),url(arena-hero.webp?v=19.1) right center/cover no-repeat #090c0e;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#welcome .welcome-inner{margin:0 45vw 0 0;width:min(54vw,660px);padding:clamp(16px,3.8vh,44px) 12px}
+#welcome img{width:clamp(76px,16vmin,148px);filter:drop-shadow(0 10px 24px #a0ef4121)}
+#welcome .wordmark{font-size:clamp(14px,1.8vw,22px);letter-spacing:.085em}
+#welcome-name{font-size:clamp(54px,min(10vw,15vh),142px);line-height:.98;margin:clamp(18px,4.2vh,48px) 0 13px}
+#welcome.gift #welcome-name{font-size:clamp(34px,min(5.25vw,9vh),82px);line-height:1.04}
+#welcome.gift #welcome-name span{font-size:1.32em}
+#welcome-line,#gift-letter{color:#c6cfd4;font-size:clamp(16px,1.85vw,22px);line-height:1.46}
+#gift-letter strong{display:block;color:var(--lime);font:700 .94em Space,system-ui;margin-top:12px}
+#welcome #enter-app{min-height:clamp(54px,9vh,76px);width:min(100%,334px);margin-top:clamp(19px,4.3vh,44px);border-radius:16px;gap:14px;font-size:clamp(17px,2.1vw,23px);box-shadow:0 7px 28px #c3f64a14;padding:8px 12px}
+#enter-app span{font-size:1.25em}
+#show-gift{background:none;color:#b8c2c8;font-size:14px;margin-top:8px}
+@media(max-aspect-ratio:1/1){
+ #welcome{background:linear-gradient(0deg,#090c0e 6%,#090c0ecf 61%,#090c0e8c),url(arena-hero.webp?v=19.1) 62% center/cover no-repeat #090c0e}
+ #welcome .welcome-inner{width:min(96vw,600px);margin:0}
+ #welcome-name{font-size:clamp(52px,15vw,120px)}
+ #welcome.gift #welcome-name{font-size:clamp(32px,9vw,66px)}
+}
+@media(max-height:550px) and (orientation:landscape){
+ #welcome .welcome-inner{padding:10px 6px}
+ #welcome img{width:clamp(44px,12vh,66px)}
+ #welcome .wordmark{font-size:13px;margin-top:4px}
+ #welcome-name{margin:12px 0 8px}
+ #welcome.gift #welcome-name{font-size:clamp(26px,7.6vh,42px)}
+ #gift-letter,#welcome-line{font-size:15px;line-height:1.32}
+ #gift-letter strong{margin-top:6px}
+ #welcome #enter-app{min-height:46px;margin-top:14px}
+}
+.training-view .training-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(9px,1.3vw,16px)}
+.training-view .training-modes .mode-tile{grid-column:auto!important;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:6px;padding:clamp(14px,2.1vw,26px);min-height:clamp(148px,21vh,210px)!important;margin:0;text-transform:none;background:linear-gradient(135deg,#1d2626 0%,var(--surface) 72%);position:relative}
+.training-view .training-modes .mode-tile::after{content:"";position:absolute;top:24px;right:24px;width:9px;height:9px;border-top:2px solid #839096;border-right:2px solid #839096;transform:rotate(45deg)}
+.training-view .mode-tile .icon{width:34px;margin-bottom:clamp(8px,2vh,24px)}
+.training-view .mode-tile .mode-title{font:700 clamp(18px,2vw,26px)/1.14 Space,system-ui;letter-spacing:-.03em}
+.training-view .mode-tile .mode-caption{font:400 clamp(13px,1.36vw,16px)/1.35 system-ui;color:#b1bec5;letter-spacing:normal}
+.training-view .training-modes .mode-tile.picked{background:linear-gradient(135deg,#26331e,#151c15);box-shadow:inset 0 0 0 1px #98c348}
+.training-view .motion-panel,.training-view #drill-form{scroll-margin:calc(var(--head) + 10px) 0 90px}
+@media(max-width:760px){.training-view .training-modes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:460px){
+ .training-view .training-modes .mode-tile{padding:13px;min-height:0!important}
+ .training-view .mode-tile .mode-title{font-size:16px;hyphens:auto}
+ .training-view .training-modes .mode-tile::after{right:15px;top:18px;width:7px;height:7px}
+ .training-view .mode-tile .icon{width:27px;margin-bottom:5px}
+ .training-view .mode-tile .icon svg{height:auto}
+}
+.arena .player{background:linear-gradient(145deg,#191f23,#13181b)}
+.arena .player.active{background:linear-gradient(130deg,#232f1e,#121a15 92%);box-shadow:inset 0 0 0 1px #688744,inset 4px 0 var(--lime)}
+.arena .player>strong{letter-spacing:-.034em}
+.arena .player .player-metrics{border-top-color:#ffffff1a}
+.arena .dart-list .dart:not(.needs-review):not(.auto-yellow) b{color:var(--text)}
+.arena .visit-total strong{color:var(--lime)}
+#visit-flash.major{background:linear-gradient(110deg,#c3f64a,#e2ff99);color:#10170a;letter-spacing:-.02em}
+@media(prefers-reduced-motion:no-preference){
+ .welcome-inner{animation:cfArrival .38s ease-out}
+ .score-pop{animation:cfScore .21s ease-out}
+ .player.new-turn{animation:cfTurn .44s ease-out}
+ #visit-flash.major{animation:cfWin .34s cubic-bezier(.15,.83,.3,1)}
+ .result:not([hidden]) #final{animation:cfArrival .34s ease-out}
+ .view:not(.arena){animation:cfArrival .2s ease-out}
+}
+@keyframes cfArrival{from{opacity:.15;transform:translateY(7px)}}
+@keyframes cfScore{from{opacity:.65;transform:translateY(-3px) scale(.97)}}
+@keyframes cfTurn{from{box-shadow:inset 0 0 24px #c3f64a35,inset 0 0 0 2px var(--lime)}}
+@keyframes cfWin{from{opacity:0;transform:translateY(5px) scale(.97)}}

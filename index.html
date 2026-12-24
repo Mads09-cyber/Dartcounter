@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0A0C0D">
 <title>CRAZYFROG DARTS</title>
 <link rel="icon" href="frog-mark.png">
-<link rel="stylesheet" href="style.css?v=23.8.2">
+<link rel="stylesheet" href="style.css?v=24.0">
 <style>
 html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 #gate{margin:10vh auto;width:min(92%,480px)}#gate .button{margin-right:8px}
@@ -48,7 +48,10 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
 <div class="welcome-inner"><img src="frog-mark.png" alt="Crazyfrog" width="180" height="180">
 <div class="wordmark">CRAZYFROG <span>DARTS</span></div>
 <h1 id="welcome-name">Hallo <span>LUUK</span></h1>
-<button id="enter-app" type="button" class="primary">Start <span aria-hidden="true">→</span></button></div>
+<p id="welcome-line">Deine Arena. Dein Spiel.</p>
+<div id="gift-letter" hidden><p>Diese App habe ich für dich gebaut.<br>Die erste 180 gehört dir.</p><strong>Dein Bruder Mads</strong></div>
+<button id="enter-app" type="button" class="primary">Start <span aria-hidden="true">→</span></button>
+<button type="button" id="show-gift" hidden>Weihnachtsgruß ansehen</button></div>
 </section><div class="shell">
 <header class="topbar"><nav class="route-tools" aria-label="App-Navigation">
 <button type="button" id="route-back" aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span>Zurück</span></button>
@@ -220,7 +223,14 @@ Spieler 2</textarea></label>
 </section>
 <section class="view training-view" data-screen="training" aria-labelledby="training-title" hidden>
   <div class="screen-heading"><h1 id="training-title">Training</h1></div>
-  <form class="panel" id="drill-form">
+  <div class="training-modes">
+    <button type="button" class="mode-tile" id="choose-football"><span class="mode-title">Fußball-Darts</span><span class="mode-caption">Bull für den Ball · Doppel für das Tor · 2–4 Spieler</span></button>
+    <button type="button" class="mode-tile" id="choose-segment"><span class="mode-title">Segmenttraining</span><span class="mode-caption">Ein Zielfeld gezielt üben</span></button>
+    <button class="mode-tile" type="button" id="choose-clock" data-drill="clock"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></span><span class="mode-title">Around the Clock</span><span class="mode-caption">Alle Zahlen der Reihe nach</span></button>
+    <button class="mode-tile" type="button" id="choose-cricket" data-drill="cricket"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3 4 21M14 3l-3 18M21 3l-3 18M2 16l20-8"/></svg></span><span class="mode-title">Cricket</span><span class="mode-caption">15 bis 20 und Bull schließen</span></button>
+    <button class="mode-tile" type="button" id="choose-finish" data-drill="finish"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 6 7m10-7h4q0 7-6 7M12 14v6m-5 1h10"/></svg></span><span class="mode-title">Checkout</span><span class="mode-caption">Drei Darts für dein Finish</span></button>
+  </div>
+  <form class="panel" id="drill-form" hidden>
     <div class="stat-filters">
       <label>Spiel<select id="drill"><option value="clock">Around the Clock</option><option value="cricket">Cricket</option><option value="finish">Checkout-Training</option></select></label>
       <label id="drill-points" hidden>Startwert<input id="drill-start" type="number" min="2" max="170" required disabled value="40"></label>
@@ -229,10 +239,6 @@ Spieler 2</textarea></label>
     <p id="drill-rules" class="muted">Triff 1 bis 20 der Reihe nach, danach 25 oder Bull. Jeder Ring zählt einmal.</p>
     <button class="primary">Training starten</button><small id="drill-status" role="status"></small>
   </form>
-  <div class="training-modes">
-    <button type="button" class="mode-tile" id="choose-football"><span class="mode-title">Fußball-Darts</span><span class="mode-caption">Bull für den Ball · Doppel für das Tor · 2–4 Spieler</span></button>
-    <button type="button" class="mode-tile" id="choose-segment"><span class="mode-title">Segmenttraining</span><span class="mode-caption">Ein Zielfeld gezielt üben</span></button>
-  </div>
   <form id="football-config" class="panel motion-panel" hidden>
     <h2>Fußball-Darts</h2>
     <label>Spieler in Wurfreihenfolge, je ein Name pro Zeile<textarea id="football-names" rows="4" required>Crazyfrog
@@ -449,7 +455,7 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="stats-ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=23.8.4"></script>
 <script type="application/x-frog" data-app="design.js?v=23.8.2"></script>
-<script type="application/x-frog" data-app="match-tools.js?v=23.0"></script>
+<script type="application/x-frog" data-app="match-tools.js?v=24.0"></script>
 <script type="application/x-frog" data-app="flotte.js?v=23.8.6"></script>
 <script type="application/x-frog" data-app="video-lab.js?v=21.0"></script>
 <dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>
