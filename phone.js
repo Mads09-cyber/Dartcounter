@@ -38,10 +38,9 @@ window.FrogPhone=(()=>{
      locked:()=>!!ctx.locked,turn:()=>ctx.turn,
      hit(_,hit){
        if(hit.bounce){
-         post('bounce',{shotId:hit.shotId,point:hit.point,elapsed:Math.max(0,now()-hit.start)});
-         return;
+         return post('bounce',{shotId:hit.shotId,point:hit.point,elapsed:Math.max(0,now()-hit.start)});
        }
-       post('hit',{cloud:hit.cloud,patch:ctx.learning?hit.patch:undefined,evidence:hit.evidence,shotId:hit.shotId,point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
+       return post('hit',{cloud:hit.cloud,patch:ctx.learning?hit.patch:undefined,evidence:hit.evidence,shotId:hit.shotId,point:hit.point,error:hit.error,partial:hit.partial,review:hit.review,modelLabel:hit.modelLabel,
          confirmation:hit.confirmation,odds:hit.odds,
          elapsed:Math.max(0,now()-hit.start)});
      },
@@ -274,6 +273,7 @@ window.FrogPhone=(()=>{
      if(run)send(channel,{type:'advance',run,fresh:true});
    });
    window.addEventListener('camera-test-change',sync);
+   window.addEventListener('camera-turn-advanced',sync);
    window.addEventListener('manual-advance',()=>{sync();if(run)send(channel,{type:'advance',run});});
    window.addEventListener('camera-manual-clear',()=>{sync();if(run)send(channel,{type:'manual-clear',run});});
    return {attach,detach,start,stop,sync,check(){if(run)send(channel,{type:'clear-check',run});},

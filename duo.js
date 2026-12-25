@@ -6,39 +6,65 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   const unbooked=[];
   let testing=false,generation=0,active=[],finished=false,knockout=null;
   let reviewRequested=false,manualCleared=false;
+  const CLEAR_TIMEOUT=8000;let waitSince=null,waitRevision=-1,waitTurn=null;
   const count=()=>board.game.hits.length+unbooked.length;
   const visitLimit=()=>board.game.bull?1:board.game.config.bullLimitEnabled&&board.game.config.names.length>1&&Number.isInteger(board.game.config.bullLimit)&&board.game.legDarts?Math.min(3,board.game.config.bullLimit-board.game.legDarts[board.game.player]+board.game.hits.length):3;
   const reviewReady=()=>unbooked.length>0&&(reviewRequested||count()>=visitLimit());
-  // Compare the same unrounded field shares as the review panel, after camera fusion.
+  // The number shown in the review panel is rounded to whole percent.
+  // That same displayed share is now the sole threshold for a suggested field.
+  const reaches55=share=>Number.isFinite(share)&&Math.round(share*100)>=55;
+  const isFootball=()=>board.game.config.mode==='football';
+  const ordinary=label=>label==='0'||/^(?:T)?(?:[1-9]|1[0-9]|20)$/.test(label);
+  function cleanOdds(odds){
+    const map=new Map();
+    for(const o of Array.isArray(odds)?odds:[]){
+      const label=DartGame.parseHit(o?.label)?.label;
+      if(label&&Number.isFinite(o.share)&&o.share>=0&&o.share<=1)
+        map.set(label,Math.max(map.get(label)||0,o.share));
+    }
+    return [...map].map(([label,share])=>({label,share})).sort((a,b)=>b.share-a.share);
+  }
   function decide(picked,odds,conflict=false){
     if(picked.bounce&&picked.label==='0'&&!conflict&&!picked.confirmation)
       return {label:'0',confirmation:false,yellow:true,bounce:true};
-    const choices=(Array.isArray(odds)?odds:[]).filter(o=>o&&Number.isFinite(o.share)&&
-      o.share>=0&&o.share<=1&&DartGame.parseHit(o.label)).sort((a,b)=>b.share-a.share);
-    const top=choices[0];
+    const choices=cleanOdds(odds);
+    let top=choices[0], footballGroup=false;
+    // In football darts all singles, triples and misses have the same game
+    // effect. Retain the best actual field label; never turn a bull/double
+    // into an ordinary field just to avoid a question mark.
+    if(isFootball()&&choices.length){
+      const other=choices.filter(o=>ordinary(o.label));
+      const total=Math.min(1,other.reduce((sum,o)=>sum+o.share,0));
+      const special=choices.find(o=>!ordinary(o.label));
+      if(other.length&&total>=(special?.share??0)){
+        top={label:other[0].label,share:total};footballGroup=other.length>1;
+      }else top=special;
+    }
     const certainty=picked.certainty;
     const share=top?.share??(!conflict&&Number.isFinite(certainty)&&certainty>=0&&certainty<=1?certainty:null);
     const wasUncertain=conflict||picked.label==='0'||!!picked.confirmation||
       (Number.isFinite(certainty)&&certainty<.75);
     if(share===null)return {label:picked.label,confirmation:wasUncertain};
-    if(conflict||picked.review==='Kameras weichen ab'||(Number.isFinite(certainty)&&(certainty<.5||picked.confirmation&&certainty<.6||top&&top.label!==picked.label&&!picked.joint))||share<=.5||choices[1]?.share>.5)return {label:picked.label,confirmation:true};
-    const label=top?DartGame.parseHit(top.label).label:picked.label;
-    const yellow=wasUncertain||label!==picked.label||label==='0'||share<.75||!!picked.review;
-    return {label,confirmation:false,share,yellow};
+    if(!reaches55(share))return {label:top?.label||picked.label,confirmation:true};
+    const label=top?.label||picked.label;
+    const yellow=wasUncertain||label!==picked.label||label==='0'||share<.75||!!picked.review||footballGroup;
+    return {label,confirmation:false,share,yellow,footballGroup};
   }
   function mark(meta,decision){
     if(!decision.yellow)return;
+    const oldReason=meta.reason;
     meta.autoYellow=true;
     if(decision.bounce){meta.reason='Abpraller · als Fehlwurf gewertet';return;}
-    meta.reason='Automatisch gebucht · '+(decision.share*100).toLocaleString('de-DE',{maximumFractionDigits:2})+' % Feldanteil';
+    meta.reason='Automatisch gebucht · '+Math.round(decision.share*100)+' % '+(decision.footballGroup?'Spielwirkung (ohne Tor/Ballgewinn)':'Feldanteil')+
+      (oldReason?' · '+oldReason:'');
   }
   function combinedOdds(readings){
     const weights=new Map();
     for(const report of readings){
-      const options=report.odds?.length?report.odds:[{label:report.label,share:1}];
+      const options=cleanOdds(isFootball()&&report.allOdds?.length?report.allOdds:report.odds?.length?report.odds:[{label:report.label,share:1}]);
       for(const {label,share} of options)weights.set(label,(weights.get(label)||0)+share/readings.length);
     }
-    return [...weights].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([label,share])=>({label,share}));
+    return [...weights].sort((a,b)=>b[1]-a[1]).map(([label,share])=>({label,share}));
   }
   const removedByHand=new Set();
   const resolvedFalls=new Set();
@@ -46,12 +72,12 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   const turn=()=>generation+':'+DartGame.key(board.game);
   const now=()=>performance.now();
   const fusion=window.DartFusion({turn,resolve:window.FrogPrecision?.resolve,onRefine(original,reading,resolved){
-    if(reviewRequested||byId('input-sheet')?.open)return;
+    if(byId('input-sheet')?.open)return;
     const item=unbooked.find(shot=>shot.observation===original);
     if(!item||!item.confirmation)return;
     const picked=resolved||reading;
     const conflict=!resolved&&original.label!==reading.label;
-    const odds=conflict?combinedOdds([original,reading]):picked.odds;
+    const odds=conflict?combinedOdds([original,reading]):isFootball()&&picked.allOdds?picked.allOdds:picked.odds;
     const decision=decide(picked,odds,conflict);
     if(decision.confirmation||(!resolved&&reading.partial&&!decision.share))return;
     const source='Kamera '+[original.camera,reading.camera].sort().join('+');
@@ -90,21 +116,24 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
       meta.combined=!!detail.picked.joint;
     }
     const conflict=detail.readings.length===2&&(detail.readings.some(r=>r.bounce)&&!detail.readings.every(r=>r.bounce)||!weighted&&detail.readings.every(r=>!r.partial)&&detail.readings[0].label!==detail.readings[1].label);
-    const odds=conflict?combinedOdds(detail.readings):detail.picked?.odds||[];
+    const odds=conflict?combinedOdds(detail.readings):isFootball()&&Array.isArray(detail.picked?.allOdds)?
+      detail.picked.allOdds:detail.picked?.odds||[];
     const decision=decide(detail.picked,odds,conflict);
     const confirmation=decision.confirmation;
     if(label!==decision.label){
       label=decision.label;
       position=detail.readings.find(r=>r.label===label)?.position;
     }
-    if(odds.length)meta.odds=odds;
+    if(odds.length)meta.odds=odds.slice(0,3);
     mark(meta,decision);
     if(unbooked.length||confirmation){
       unbooked.push({label,source,position,meta,observation:detail.picked,odds,confirmation});
       checkpoint();
       return true;
     }
-    return board.add(label,source,position,meta);
+    const accepted=board.add(label,source,position,meta);
+    if(accepted&&board.game.hits.length===3&&board.locked()){waitSince=now();waitTurn=turn();waitRevision=board.revision;}
+    return accepted;
   }});
   const pendingKey='crazyfrog-open-throws-v1';
   function checkpoint(){
@@ -126,7 +155,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     checkpoint();
   }
   function update(){
-    active=[...streams].filter(([,state])=>state.ready&&now()-state.at<1800).map(([id])=>id);
+    active=[...streams].filter(([id,state])=>(id!=='B'||window.dartCameraCount!==1)&&state.ready&&now()-state.at<1800).map(([id])=>id);
     fusion.setActive(active);
     const label=active.length===2?'Duo · Kamera A + B':active.length?'Ein-Kamera-Modus · '+active[0]:'Keine Kamera zur Wertung bereit';
     const target=byId('duo-state');
@@ -134,6 +163,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   }
   function reset(){
     generation++;
+    waitSince=waitTurn=null;waitRevision=-1;
     clears.clear();
     removedByHand.clear();
     resolvedFalls.clear();
@@ -146,32 +176,51 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   }
   function freshClear(){
     const t=turn(),time=now();
-    const observations=[...streams].filter(([,state])=>time-state.readyAt<2300)
+    const observations=[...streams].filter(([id,state])=>(id!=='B'||window.dartCameraCount!==1)&&time-state.readyAt<2300)
       .map(([id])=>clears.get(id));
     return observations.length&&observations.every(reading=>reading?.turn===t&&time-reading.at<1800)?observations:null;
   }
   function advance(){
-    if(board.botTurn||testing||finished||fusion.waiting())return;
+    if(board.botTurn||testing||finished||fusion.waiting()){
+      waitSince=null;return;
+    }
     const observations=freshClear();
     if(unbooked.length){
-      // A full visit or confirmed removal opens review. Until then the queue
-      // is visible only as non-interrupting chips, not as a dialog.
+      waitSince=null;
       if((manualCleared||observations?.some(r=>r.removed))&&!reviewRequested){
         reviewRequested=true;checkpoint();
       }
       return;
     }
-    if(!board.game.hits.length){manualCleared=false;return;}
-    if(!manualCleared&&(!active.length||!observations))return;
+    if(!board.game.hits.length){manualCleared=false;waitSince=null;return;}
     if(!board.locked()){
-      if(manualCleared||observations?.some(r=>r.removed))board.setMissingDarts(true);
+      waitSince=null;
+      if((manualCleared||observations)&& (manualCleared||observations?.some(r=>r.removed)))board.setMissingDarts(true);
       return;
     }
-    if(byId('input-sheet')?.open)return;
+    if(byId('input-sheet')?.open){waitSince=null;return;}
+    // Only three actually booked darts qualify. No automatic guesses, no
+    // missing darts, no uncertain Bull distances, no timeout during editing.
+    const eligible=!board.game.bull&&board.game.hits.length===3&&
+      board.game.winner===null&&!board.missingDarts&&!knockout&&
+      board.game.hits.some(h=>String(h.source||'').startsWith('Kamera '));
+    if(eligible){
+      if(waitSince===null||waitTurn!==turn()||waitRevision!==board.revision){
+        waitSince=now();waitTurn=turn();waitRevision=board.revision;
+      }
+    }else waitSince=null;
+    const timedOut=waitSince!==null&&now()-waitSince>=CLEAR_TIMEOUT;
+    if(!manualCleared&&(!active.length||!observations)&&!timedOut)return;
     if(board.game.winner!==null){
       finished=true;
       window.dispatchEvent(new Event('camera-match-cleared'));
-    }else if(board.advance(true))reset();
+    }else if(board.advance(true)){
+      reset();
+      // Camera engines receive the new turn, but never treat unknown old
+      // darts as a new empty reference merely because the scoreboard advanced.
+      window.dispatchEvent(new CustomEvent('camera-turn-advanced',{detail:{turn:turn(),timeout:timedOut}}));
+      if(timedOut)byId('manual-clear-feedback').textContent='Spieler automatisch gewechselt · alte Darts bitte entfernen, falls sie noch stecken.';
+    }
   }
   function canResolveKnockout(){
     return knockout&&unbooked[0]?.kind==='knockout';
@@ -294,16 +343,17 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     },
     hit(id,hit){
       if(id==='B'&&window.dartCameraCount===1)return false;
-      if(board.botTurn||hit.turn!==turn()||(!testing&&(board.missingDarts||reviewRequested)))return;
+      if(board.botTurn||hit.turn!==turn()||(!testing&&(board.locked()||board.missingDarts)))return false;
       clears.delete(id);
       update();
+      if(!active.includes(id))return false;
       const reading={...hit,camera:id};
       if(window.FrogPrecision?.valid(reading.cloud)){
         const options=window.FrogPrecision.distribution(reading.cloud);
-        reading.odds=options.slice(0,3).map(({label,share})=>({label,share}));
+        reading.odds=(isFootball()?options:options.slice(0,3)).map(({label,share})=>({label,share}));
       }
       if(!testing)window.DartLearning?.prepare(reading);
-      fusion.submit(reading,now());
+      fusion.submit(reading,now());return true;
     },
     knock(id,event){
       if(id==='B'&&window.dartCameraCount===1)return false;

@@ -312,6 +312,7 @@ let empty, reference, boardColors, previous, quiet=0, candidate, lastPoint;
 let lastTime=-1, awaitingClear=false, rearmRequested=null, canSetEmptyReference=false, tracked=[];
 let fallHistory=[],loss=null,recentHand=-Infinity,lastFallFrame=-Infinity;
 let clearTurn=null, clearConfirmed=false, removedThisTurn=false, lastClearReport=-Infinity;
+let referenceClear=false,clearCandidate=null;
 const referenceMismatch='Referenz passt nicht · wenn die Scheibe leer ist, bestätige das neue Bild';
 const defaultRearmLabel=()=>first?'Scheibe erneut prüfen':'Scheibe B erneut prüfen';
 let recoveryChannel, outgoingSender, captureRequest=null, outgoingRecoveryAt=-Infinity;
@@ -331,7 +332,7 @@ function searchDart(change,w,h,threshold,direction,options){
     return Promise.resolve(fallbackSearch(change,w,h,threshold,direction,options));
   }
   if(!visionWorker){
-    const current=visionWorker=new Worker('vision-worker.js?v=25.1');
+    const current=visionWorker=new Worker('vision-worker.js?v=25.2');
     current.onmessage=({data})=>{
       if(current!==visionWorker)return;
       const pending=workerPending;
@@ -458,17 +459,22 @@ function newMatch(){
   loss=null;fallHistory=[];recentHand=lastFallFrame=-Infinity;
   rearmRequested=null;canSetEmptyReference=false;
   if(!empty||marking)return;
-  reference=empty;awaitingClear=true;
+  reference=empty;referenceClear=false;clearCandidate=null;awaitingClear=true;
   if(!remote?.running)detectStatus('Neue Partie · freie Scheibe wird geprüft','checking');
 }
 if(!phone)window.addEventListener('score-render',e=>{if(e.detail==='start')newMatch();});
-window.addEventListener('manual-advance',()=>{
+function prepareAdvance(){
   if(!empty)return;
-  awaitingClear=true;
-  clearFrames=0;clearConfirmed=false;
-  candidate=null;
-  detectStatus('Darts entfernen','waiting');
-});
+  endSearch();clearFrames=0;clearConfirmed=false;clearCandidate=null;
+  if(referenceClear&&!tracked.length&&!rearmRequested){
+    awaitingClear=false;retryObservation=true;
+    detectStatus('Erkennung bereit','ready');
+  }else{
+    awaitingClear=true;
+    detectStatus('Darts entfernen · Scheibe wird geprüft','waiting');
+  }
+}
+window.addEventListener('manual-advance',prepareAdvance);
 rearmButton.onclick=()=>{
   if(remote?.running){remote.check();return;}
   if(!empty)return;
@@ -495,7 +501,7 @@ function resetVision() {
   points=[];transform=null;marking=false;empty=null;reference=null;previous=null;
   frozen=null;fit=null;drag=null;uncertainty=0;calibrationOptions.hidden=true;
   lastPoint=null;candidate=null;lastTime=-1;measuredPixels=[];inverse=null;movingFrames=0;clearFrames=0;motionWindow=0;
-  tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;quiet=0;
+  tracked=[];referenceClear=false;clearCandidate=null;awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;quiet=0;
   clearTurn=null;clearConfirmed=false;removedThisTurn=false;
   rearmButton.textContent=defaultRearmLabel();
   rearmButton.hidden=true;
@@ -1007,7 +1013,7 @@ sensitivity.addEventListener('change',save);
 let deepAttempt=null;
 function setReference(image, refineCalibration=true){
   endSearch();deepDarts.start();
-  empty=image;reference=image;tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
+  empty=image;reference=image;referenceClear=true;clearCandidate=null;tracked=[];awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
   if(window.BoardRegistration){
     if(refineCalibration){
       const refined=window.BoardRegistration.refine(fit,image,raw.width,raw.height);
@@ -1027,7 +1033,7 @@ function beginReference(){
   joinAfterVisit=false;remote?.stop();armRequested=false;
   analysisEpoch++;disposeWorker();analysisError=false;analysisFailures=0;workerRetry=0;retryObservation=false;analysisTask++;analysisBusy=false;
   hub().disconnect(id);resetArm();hub().feed(id,false);
-  empty=reference=previous=null;tracked=[];lastPoint=candidate=null;
+  empty=reference=previous=null;referenceClear=false;clearCandidate=null;tracked=[];lastPoint=candidate=null;
   movingFrames=clearFrames=motionWindow=quiet=noiseFloor=0;
   clearTurn=null;clearConfirmed=false;removedThisTurn=false;
   awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;
@@ -1193,27 +1199,49 @@ function sampleDart(shape,image,boardPoint,background=empty){
   if(fingerprint.length<8&&background!==empty)return sampleDart(shape,image,boardPoint,empty);
   return {boardPoint,point,axis,length,frontWidth,pixels,fingerprint,shaftOnly:shape.shaftOnly};
 }
-function dartGone(dart,image,shift){
-  if(dart.fingerprint.length<8)return null;
-  let restored=0,present=0;
+function dartGone(dart,image,shift,local=false){
+  if(dart.fingerprint.length<5)return null;
+  let restored=0,present=0,usable=0;
+  const w=raw.width,h=raw.height;
   for(const [k,before,after,emptyValue] of dart.fingerprint){
-    const current=image[k]-shift[k%4];
+    let delta=shift[k%4];
+    if(local){
+      const i=Math.floor(k/4),x=i%w,y=Math.floor(i/w),c=k%4;
+      const samples=[];
+      // Sample an annulus outside the shaft. Median local illumination
+      // compensates shadows and uneven lighting without erasing a thin dart.
+      for(const [dx,dy] of [[-11,0],[11,0],[0,-11],[0,11],[-8,-8],[8,-8],[-8,8],[8,8]]){
+        if(x+dx<0||x+dx>=w||y+dy<0||y+dy>=h)continue;
+        const j=4*(i+dx+dy*w)+c;
+        samples.push(image[j]-empty[j]);
+      }
+      if(samples.length>=5){
+        samples.sort((a,b)=>a-b);
+        delta+=Math.max(-32,Math.min(32,samples[Math.floor(samples.length/2)]-delta));
+      }
+    }
+    const current=image[k]-delta;
     const distanceBefore=Math.abs(current-before),distanceEmpty=Math.abs(current-emptyValue);
     const distanceAfter=Math.abs(current-after);
+    // For overlapping darts a sample may not differ from the original empty
+    // board. Such samples cannot prove the continued presence of a dart.
+    if(Math.max(Math.abs(after-before),Math.abs(after-emptyValue))<16)continue;
+    usable++;
     const backToBefore=distanceBefore<=Math.max(12,.42*Math.abs(after-before));
     const backToEmpty=distanceEmpty<=Math.max(12,.42*Math.abs(after-emptyValue));
     if((backToBefore&&distanceBefore<distanceAfter)||(backToEmpty&&distanceEmpty<=distanceAfter))restored++;
     else if(distanceAfter+5<distanceEmpty&&distanceAfter<=Math.max(12,.44*Math.abs(after-before)))present++;
   }
-  if(present>=dart.fingerprint.length*.3)return false;
-  return restored>=dart.fingerprint.length*.62?true:null;
+  if(usable<5)return null;
+  if(present>=Math.max(3,usable*.30))return false;
+  return restored>=usable*.62?true:null;
 }
-function clearBoard(image,threshold,w,allowRecovery=false){
+function clearBoard(image,threshold,w,allowRecovery=false,releasePhase=false){
   const shift=brightnessOffset(image,empty);
-  function analyse(frame,offset,aligned=false){
+  function analyse(frame,offset,aligned=false,local=false){
     let restored=0,present=0;
     for(const dart of tracked){
-      const gone=dartGone(dart,frame,offset);
+      const gone=dartGone(dart,frame,offset,local);
       if(gone===false)present++;
       if(gone===true)restored++;
     }
@@ -1221,7 +1249,8 @@ function clearBoard(image,threshold,w,allowRecovery=false){
     // classifier would miss its thin shaft.
     if(present)return false;
     const allRestored=tracked.length>0&&restored===tracked.length;
-    if(areaInMotion(frame,empty,offset,Math.max(44,threshold+10),.026))return false;
+    const broad=areaInMotion(frame,empty,offset,Math.max(44,threshold+10),.026);
+    if(broad&&!(local&&releasePhase&&allRestored))return false;
     const limit=Math.max(26,threshold+(allRestored?12:5));
     const cols=Math.ceil(w/32);
     const dense=new Uint16Array(cols*Math.ceil(raw.height/32));
@@ -1235,16 +1264,27 @@ function clearBoard(image,threshold,w,allowRecovery=false){
       const tile=Math.floor(i/w/32)*cols+Math.floor((i%w)/32);
       if(++dense[tile]>=(allRestored?16:12)){cluster=true;break;}
     }
-    if(!cluster)return true;
+    if(!cluster&&!broad)return local?2:true;
     // Only ignore scattered wire/codec changes on a stationary board. A
     // tracked object we cannot confidently explain still needs strict evidence.
     if(!allowRecovery||!window.DartClearModel)return false;
     const f=window.DartClearModel.features(frame,empty,measuredPixels,w,offset);
-    return allRestored?f[0]<Math.log(9)&&f[2]<Math.log(100):
-      aligned&&f[0]<Math.log(4)&&f[2]<Math.log(28);
+    if(allRestored&&f[0]<Math.log(9)&&f[2]<Math.log(100))return 2;
+    // The stronger, independent free-board classifier is appropriate only
+    // after a completed visit AND local disappearance evidence of every
+    // tracked dart. Unknown untracked shapes still need strict verification.
+    if(local&&releasePhase&&allRestored&&window.DartClearModel.free(frame,empty,measuredPixels,w,offset))return 2;
+    return aligned&&f[0]<Math.log(4)&&f[2]<Math.log(28)?2:false;
   }
-  if(analyse(image,shift))return true;
+  const direct=analyse(image,shift);
+  if(direct)return direct;
   if(!allowRecovery)return false;
+  // Uneven exposure alone can leave a stale silhouette at the previously
+  // sampled coordinates. Verify disappearance locally after the hand is gone.
+  if(releasePhase&&tracked.length){
+    const compensated=analyse(image,shift,false,true);
+    if(compensated)return compensated;
+  }
   // A small residual shake can make a stored dart footprint overlap a wire.
   // Estimate translation from widely distributed reference pixels, not from
   // the darts. Only use a correction when it substantially improves the
@@ -1253,7 +1293,7 @@ function clearBoard(image,threshold,w,allowRecovery=false){
   const probes=[];
   for(let n=0;n<measuredPixels.length;n+=stride){
     const i=measuredPixels[n],x=i%w,y=Math.floor(i/w);
-    if(x>=3&&x<w-3&&y>=3&&y<h-3)probes.push(i);
+    if(x>=5&&x<w-5&&y>=5&&y<h-5)probes.push(i);
   }
   if(probes.length<80)return false;
   function cost(dx,dy){
@@ -1268,7 +1308,7 @@ function clearBoard(image,threshold,w,allowRecovery=false){
   const initial=cost(0,0);
   if(initial<3)return false;
   let best=initial,dx=0,dy=0;
-  for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++){
+  for(let y=-4;y<=4;y++)for(let x=-4;x<=4;x++){
     if(!x&&!y)continue;
     const error=cost(x,y);
     if(error<best){best=error;dx=x;dy=y;}
@@ -1279,7 +1319,9 @@ function clearBoard(image,threshold,w,allowRecovery=false){
     const start=((y+dy)*w+left+dx)*4;
     aligned.set(image.subarray(start,start+(right-left)*4),(y*w+left)*4);
   }
-  return analyse(aligned,brightnessOffset(aligned,empty),true);
+  const alignedOffset=brightnessOffset(aligned,empty);
+  return analyse(aligned,alignedOffset,true)||
+    (releasePhase&&tracked.length?analyse(aligned,alignedOffset,true,true):false);
 }
 function watchForFall(image,threshold,w,turn,broadMotion){
   if(!hub().knock||!tracked.length||awaitingClear||rearmRequested||turnLocked()||hub().hold){
@@ -1313,7 +1355,7 @@ function watchForFall(image,threshold,w,turn,broadMotion){
     return false;
   }
   tracked=survivors;
-  motionWindow=0;reference=image;loss=null;fallHistory=[];lastPoint=null;
+  motionWindow=0;reference=image;referenceClear=false;loss=null;fallHistory=[];lastPoint=null;
   clearFrames=0;clearConfirmed=false;
   hub().occupied(id);
   detectStatus('Dart erfasst · Prüfung nach Aufnahme',hub().hold?'review':'hit');
@@ -1401,7 +1443,16 @@ async function processObservation(image,w,h,epoch,actualImage=image) {
   }
   const observationTurn=hub().turn();
   if(observationTurn!==clearTurn){
+    const hadTurn=clearTurn!==null;
     endSearch();
+    // If cleared just before the display switched player, do NOT wait for
+    // another hand movement. Search the next stable scene against that
+    // verified empty frame, including a dart that landed during the sync gap.
+    if(hadTurn&&referenceClear&&!tracked.length&&!rearmRequested){
+      awaitingClear=false;retryObservation=true;
+    }else if(hadTurn&&tracked.length){
+      awaitingClear=true;
+    }
     clearTurn=observationTurn;
     clearFrames=0;clearConfirmed=false;removedThisTurn=false;
     fallHistory=[];loss=null;recentHand=lastFallFrame=-Infinity;
@@ -1434,7 +1485,7 @@ async function processObservation(image,w,h,epoch,actualImage=image) {
   // Coherent motion blocks the shape search while hands obscure the board.
   const broadMotion=still>measuredPixels.length*.012 &&
     areaInMotion(motionImage,previous,illumination,Math.max(45,threshold+12),.008);
-  if(broadMotion){recentHand=frameTime;rebound=null;deepAttempt=null;retryObservation=false;}
+  if(broadMotion){recentHand=frameTime;rebound=null;deepAttempt=null;retryObservation=false;clearCandidate=null;}
   quiet=broadMotion?0:quiet+1;
   movingFrames=quiet===0?movingFrames+1:0;
   if(movingFrames===10)detectStatus('Große Bildänderung · Blick auf die Scheibe freihalten','checking');
@@ -1451,20 +1502,26 @@ async function processObservation(image,w,h,epoch,actualImage=image) {
     const reportDue=!clearConfirmed||now-lastClearReport>=480;
     if(!reportDue&&still<motionThreshold&&!motionWindow&&!rearmRequested)return;
     const takingReference=rearmRequested==='capture';
+    const releasePhase=awaitingClear||turnLocked()||hub().hold;
     const cleared=takingReference?
       !areaInMotion(image,previous,illumination,Math.max(25,threshold+4),.004):
-      clearBoard(image,threshold,w,quiet>=3&&rearmRequested!=='capture'&&!broadMotion);
+      clearBoard(image,threshold,w,quiet>=3&&rearmRequested!=='capture'&&!broadMotion,releasePhase);
     if(cleared){
       if(!clearConfirmed){
-        if(!clearFrames++)clearSince=now;
-        if(clearFrames<(takingReference?5:3)||now-clearSince<(takingReference?650:380))return;
-        removedThisTurn||=tracked.length>0;
+        if(!clearFrames++){
+          clearSince=now;
+          if(!takingReference&&cleared===true)clearCandidate=image;
+        }
+        const needsStrongWait=takingReference||cleared===2;
+        if(clearFrames<(takingReference?5:needsStrongWait?3:2)||
+          now-clearSince<(takingReference?650:needsStrongWait?320:170))return;
+        removedThisTurn||=tracked.some(dart=>dart.turn===observationTurn);
         if(takingReference)setReference(actualImage,true);
         else {
           // The confirmed clear frame can have a sub-pixel shift or lighting
           // change. Do not accumulate these errors by replacing the trusted
           // empty-board calibration at every player change.
-          endSearch();reference=image;tracked=[];awaitingClear=false;
+          endSearch();reference=image;referenceClear=true;clearCandidate=null;tracked=[];awaitingClear=false;
           rearmRequested=null;canSetEmptyReference=false;lastPoint=null;
           clearFrames=0;loss=null;fallHistory=[];recentHand=lastFallFrame=-Infinity;
           rearmButton.textContent=defaultRearmLabel();
@@ -1480,7 +1537,15 @@ async function processObservation(image,w,h,epoch,actualImage=image) {
       }
       return;
     }
-    clearFrames=0;clearConfirmed=false;
+    if(awaitingClear&&clearCandidate&&!rearmRequested&&!turnLocked()&&!hub().hold&&!broadMotion&&
+      frameTime-clearSince<1800&&still>=motionThreshold){
+      reference=clearCandidate;referenceClear=true;clearCandidate=null;
+      tracked=[];awaitingClear=false;clearFrames=0;clearConfirmed=false;removedThisTurn=false;
+      endSearch();retryObservation=true;hub().feed(id,true);
+      detectStatus('Neuer Spieler · Dart wird geprüft','checking');
+      return;
+    }
+    clearCandidate=null;clearFrames=0;clearConfirmed=false;
     hub().occupied(id);
     if(rearmRequested){
       if(!takingReference&&quiet>=4){
@@ -1738,9 +1803,11 @@ async function processObservation(image,w,h,epoch,actualImage=image) {
     const scale=Math.hypot(across[0]-measuredPoint[0],across[1]-measuredPoint[1]);
     patch=window.FrogAdaptive.capture(reference,image,w,h,stable,points,scale);
   }
-  hub().hit(id,{shotId,evidence,patch,cloud,turn:shotTurn,start:onset,label,point:scoredPoint,position:scoredPoint,error:margin,
+  const delivered=hub().hit(id,{shotId,evidence,patch,cloud,turn:shotTurn,start:onset,label,point:scoredPoint,position:scoredPoint,error:margin,
     partial:hidden,confirmation,odds:shownOdds,review,modelLabel});
-  tracked.push({...sampleDart(shape,image,boardPoint,reference),shotId});
+  if(delivered===false){endSearch();retryObservation=true;return;}
+  referenceClear=false;clearCandidate=null;
+  tracked.push({...sampleDart(shape,image,boardPoint,reference),shotId,turn:shotTurn});
   fallHistory=[];loss=null;
   motionWindow=0;
   reference=image;lastPoint=shape.shaftOnly?null:inverse(...scoredPoint);candidate=null;
@@ -1985,7 +2052,7 @@ if(phone){
       if(armPending){samples=[];armRequestedAt=lastFresh;}
       else if(empty)verifyFrames=2;
     },
-    newMatch,advance(){if(empty){awaitingClear=true;clearFrames=0;clearConfirmed=false;candidate=null;detectStatus('Darts entfernen','waiting');}},
+    newMatch,advance:prepareAdvance,
     check(){rearmButton.click();},confirmManualClear
   };
 }

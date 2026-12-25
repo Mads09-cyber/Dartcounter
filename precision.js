@@ -144,18 +144,20 @@
      (first.partial!==second.partial||first.label!==second.label))conflict=true;
    if(!second&&chosen.modelLabel&&chosen.modelLabel!==top.label&&
       D.wireDistance(...chosen.point)<=chosen.error)certainty=Math.min(certainty,.59);
-   let odds=options.slice(0,3).map(({label,share})=>({label,share}));
+   let allOdds=options.map(({label,share})=>({label,share}));
+   let odds=allOdds.slice(0,3);
    if(conflict){
      certainty=Math.min(certainty,.49);
      const votes=new Map();
      for(const cloud of [a,b])for(const entry of distribution(cloud)){
        votes.set(entry.label,(votes.get(entry.label)||0)+entry.share*.5);
      }
-     odds=[...votes].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([label,share])=>({label,share}));
+     allOdds=[...votes].sort((a,b)=>b[1]-a[1]).map(([label,share])=>({label,share}));
+     odds=allOdds.slice(0,3);
    }
    const review=conflict?'Kameras weichen ab':certainty<.6?'Feld offen':certainty<.8?'Nach Aufnahme prüfen':
      v.cover>0?'Spitze teilweise verdeckt':certainty<.95?'Nahe am Draht':chosen.review;
-   return {...chosen,point,position:point,cloud:clean(v)||chosen.cloud,label:top.label,odds,certainty,joint,review,confirmation:certainty<.6};
+   return {...chosen,point,position:point,cloud:clean(v)||chosen.cloud,label:top.label,odds,allOdds,certainty,joint,review,confirmation:certainty<.6};
  }
  const api={valid,clean,estimate,distribution,combine,resolve,grade};
  if(typeof module==='object')module.exports=api;else root.FrogPrecision=api;
