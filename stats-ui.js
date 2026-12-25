@@ -78,8 +78,25 @@ if(!readOnly){
   function overview(partitions){
     const score=data.summarize(partitions.parts,partitions.legacy,controls.player.value);
     const total=partitions.visits.reduce((sum,visit)=>sum+visit.hits.length,0);
+    const halfRows=partitions.visits.filter(row=>row.mode==='halfit');
+    const onlyHalf=controls.mode.value==='halfit';
+    function halfStats(){
+      const completed=halfRows.filter(row=>row.completed);
+      const hits=halfRows.flatMap(row=>row.hits);
+      const good=hits.filter(hit=>hit.credit>0).length;
+      const card=panel('Half It');
+      card.append(metrics(['Würfe',hits.length],['Zieltreffer',good],['Trefferquote',percent(hits.length?good/hits.length:null)],
+        ['Runden',completed.length],['Halbierungen',completed.filter(row=>row.halved).length]));
+      card.append(table(['Ziel','Treffer','Darts','Halbierungen'],DartGame.halfItTargets.map(target=>{
+        const rounds=halfRows.filter(row=>row.target===target),darts=rounds.flatMap(row=>row.hits);
+        return [DartGame.halfItTargetLabel(target),darts.filter(hit=>hit.credit>0).length,darts.length,rounds.filter(row=>row.halved).length];
+      })));
+      content.append(card);
+    }
+    if(onlyHalf){halfStats();return;}
     content.append(metrics(['Darts',total+score.archivedDarts],['3-Dart-Average · X01',fixed(score.average)],['First 9 · X01',fixed(score.firstNine)],
       ['Checkouts · X01',percent(score.checkout)],['Bestes Leg · Darts',score.bestLeg??'–'],['Höchster Checkout',score.bestOut||'–']));
+    if(halfRows.length)halfStats();
     const aimed=partitions.visits.flatMap(v=>v.hits).filter(h=>h.target);
     const doubles=aimed.filter(h=>data.doubles.includes(h.target));
     const groups=data.targets.map(target=>({target,...data.accuracy(aimed,target)}))
@@ -377,6 +394,19 @@ if(!readOnly){
     }
     const rows=visits||[];
     if(!rows.length){card.append(muted('Es sind keine Aufnahmen für diese Auswahl gespeichert.'));return card;}
+    if(item.mode==='halfit'){
+      const names=[...new Set(rows.map(row=>row.playerName))];
+      card.append(table(['Spieler','Erreichter Stand','Halbierungen','Darts'],names.map(name=>{
+        const rounds=rows.filter(row=>row.playerName===name);
+        return [name,rounds.at(-1)?.ending??40,rounds.filter(row=>row.halved).length,rounds.reduce((n,row)=>n+row.hits.length,0)];
+      })));
+      if(item.match.winner!==null)card.append(muted(DartGame.winnerLabel(item.match)));
+      card.append(table(['Runde','Ziel','Spieler','Darts','Wertung','Punktestand'],rows.map(row=>[
+        row.round+1,DartGame.halfItTargetLabel(row.target),row.playerName,row.hits.map(hit=>hit.label).join(', '),
+        row.halved?'Halbiert (−'+row.penalty+')':'+'+row.points,row.start+' → '+row.ending])));
+      card.append(button('Erneut spielen',()=>Scoreboard.repeatPractice(item.config),'secondary'));
+      return card;
+    }
     if(DartGame.practiceNames[item.mode]){
       card.append(table(['Aufnahme','Spieler','Darts','Wertung'],rows.map(row=>[row.index,row.playerName,row.hits.map(hit=>hit.label).join(', '),row.points])));
       card.append(button('Erneut spielen',()=>Scoreboard.repeatPractice(item.config),'secondary'));
@@ -490,3 +520,4 @@ if(!readOnly){
     draw();
   }};
 }
+

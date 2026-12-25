@@ -590,3 +590,21 @@ body.at-start{overflow:hidden}
 @keyframes cfScore{from{opacity:.65;transform:translateY(-3px) scale(.97)}}
 @keyframes cfTurn{from{box-shadow:inset 0 0 24px #c3f64a35,inset 0 0 0 2px var(--lime)}}
 @keyframes cfWin{from{opacity:0;transform:translateY(5px) scale(.97)}}
+
+
+
+/* Half-It: current target and per-round scoring, using the existing panel palette. */
+.halfit-rounds{min-width:0;max-height:34vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.halfit-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.halfit-heading span{font-size:.8rem;color:var(--muted)}
+.halfit-heading strong{color:var(--lime);font-size:clamp(16px,2.4vw,25px)}
+.halfit-rounds table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:clamp(11px,1.3vw,15px)}
+.halfit-rounds :is(th,td){padding:4px 3px;text-align:center;overflow-wrap:anywhere}
+.halfit-rounds th:first-child{text-align:left;width:26%}
+.halfit-rounds tr.current{background:rgba(190,242,100,.10)}
+.halfit-rounds td.scored{color:var(--lime);font-weight:700}
+.halfit-rounds td.halved{color:#ffb36b;font-weight:700}
+@media(max-width:600px){.halfit-rounds{max-height:28vh}.halfit-heading strong{font-size:17px}}
+
+.halfit-focus-target{display:none;color:var(--lime);font-weight:700;font-size:clamp(13px,2vw,22px)}
+.clean .halfit-focus-target,.read-only .halfit-focus-target{display:block}

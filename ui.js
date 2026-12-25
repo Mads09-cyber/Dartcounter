@@ -44,6 +44,7 @@ if(readOnly){
     const stored=archive.find(record=>record.id===id);
     return {id,savedAt:stored?.savedAt||new Date().toISOString(),names:[...match.config.names],winner:match.winner,
       goals:match.config.mode==='football'?[...match.rest]:undefined,recoveries:match.recoveries,
+      halfScores:match.config.mode==='halfit'?[...match.rest]:undefined,winners:match.config.mode==='halfit'?[...match.winners]:undefined,
       config:match.config,actions:window.Scoreboard.actions,mode:match.config.mode||'x01',start:match.config.start,legs:[...match.totalLegs],sets:[...match.sets],stats:DartGame.statistics(match)};
   }
   function updateArchive(kind){
@@ -174,7 +175,7 @@ if(readOnly){
       const row=make('div',undefined,'result-row'), info=make('span');
       info.append(make('b',record.names.join(' · ')),
         make('small',(DartGame.practiceNames[record.mode]||(record.mode==='segment'?'Segmenttraining':record.mode==='football'?'Fußball-Darts':record.start))+' · '+date.format(new Date(record.savedAt))));
-      row.append(info,make('span',record.mode==='segment'?'Training abgeschlossen':record.names[record.winner]+' gewinnt'));
+      row.append(info,make('span',record.mode==='segment'?'Training abgeschlossen':record.winners?.length>1?'Gleichstand: '+record.winners.map(i=>record.names[i]).join(' & '):record.names[record.winner]+' gewinnt'));
       element.append(row);
     });
   }
@@ -212,8 +213,8 @@ if(readOnly){
     link.onclick=()=>{CrazyStats.focusSession(last.id);navigate('stats')};
     last.names.forEach((name,i)=>{
       const s=last.stats[i],row=make('span');
-      row.append(make('b',name),make('strong',last.goals?.[i]??(last.mode&&last.mode!=='x01'?s.darts+' Darts':last.legs?.[i]??'–')),make('small',last.mode&&last.mode!=='x01'?last.mode==='football'?'Tore':'Training':s.darts?number(s.average)+' AVG':'–'));
-      if(last.winner===i)row.className='won';
+      row.append(make('b',name),make('strong',last.goals?.[i]??last.halfScores?.[i]??(last.mode&&last.mode!=='x01'?s.darts+' Darts':last.legs?.[i]??'–')),make('small',last.mode&&last.mode!=='x01'?last.mode==='football'?'Tore':last.mode==='halfit'?'Punkte':'Training':s.darts?number(s.average)+' AVG':'–'));
+      if(last.winners?last.winners.includes(i):last.winner===i)row.className='won';
       link.append(row)
     });
     area.append(link);
@@ -277,3 +278,4 @@ if(readOnly){
   updateArchive('load');
   fromLocation();
 }
+

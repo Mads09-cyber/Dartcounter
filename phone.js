@@ -29,7 +29,7 @@ window.FrogPhone=(()=>{
      return send(channel,{type,run,turn:ctx.turn,stamp:ctx.stamp,seq:++seq,...props});
    }
    function closeRun(){
-     run=null;engine?.stop();lastNotice='';lastAnalysis=feedAt=-Infinity;feedReady=false;note.textContent='Handykamera · Version 25.3';
+     run=null;engine?.stop();lastNotice='';lastAnalysis=feedAt=-Infinity;feedReady=false;note.textContent='Handykamera · Version 25.4';
    }
    const hub={
      get videoTipModel(){return window.FrogVideoModel?.validModel(ctx.videoTipModel)?ctx.videoTipModel:null;},

@@ -51,7 +51,7 @@
           date:parseDate(event?.at),visit:index+1,leg:visit.leg,sessionId:record.id,player:record.config.names[visit.player]};
       });
       return {...visit,hits,index:index+1,date:hits.at(-1)?.date||date,completed:index<match.rows.length||visit.hits.length===3||visit.bust||Boolean(visit.checkout),
-        sessionId:record.id,mode,playerName:record.config.names[visit.player],ending:mode==='x01'?visit.start-visit.points:null};
+        sessionId:record.id,mode,playerName:record.config.names[visit.player],ending:mode==='x01'?visit.start-visit.points:mode==='halfit'?visit.ending:null};
     });
     return {...record,mode,date,visits,names:record.config.names,match,start:record.config.start};
   }

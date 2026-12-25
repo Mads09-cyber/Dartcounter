@@ -124,6 +124,7 @@ function knockouts(camera,shotIds,queued,newField,automatic){
 function advance(automatic=false){
   if(game.bull&&actions.at(-1)?.detection?.bullReview){byId('bull-feedback').textContent='Bitte zuerst den geschätzten Bull-Abstand bestätigen oder korrigieren.';return false;}
   if(!game.hits.length || game.winner!==null)return false;
+  if(config.mode==='halfit'&&game.hits.length!==3){byId('manual-clear-feedback').textContent='Half It: Bitte alle drei Darts erfassen (Fehlwürfe als 0).';return false;}
   if(!commit([...actions,{type:'end',key:DartGame.key(game),at:new Date().toISOString()}],'','end'))return false;
   const editor=byId('input-sheet');
   // An existing dart is edited by ID. An unassigned entry must stay with its old visit.
@@ -177,12 +178,13 @@ function updateVisitMessage(){
     byId('game-status').textContent=(game.bull.reason==='start'?'Ausbullen um den Anwurf':'Ausbullen um das Leg')+' · '+config.names[game.player]+(shot?' · Darts entfernen':' · ein Dart');
     byId('game-status').hidden=false;byId('missing-visit').hidden=true;return;
   }
-  if(game.winner!==null) message=training?'Training abgeschlossen.':config.names[game.winner]+' gewinnt das Match.';
+  if(game.winner!==null) message=training?'Training abgeschlossen.':config.mode==='halfit'?DartGame.winnerLabel(game)+'.':config.names[game.winner]+' gewinnt das Match.';
   else if(botTurn())message=config.names[game.player]+' wirft';
   else if(game.visitDone&&game.legWinner===null)message=(game.bust?'Überworfen':game.legDarts?'Dartlimit erreicht':'Finish')+' · Darts entfernen';
   else if(game.legWinner!==null) message=config.names[game.legWinner]+(game.setWinner!==null?' gewinnt den Satz.':' gewinnt das Leg.')+' Darts herausziehen oder weiter.';
   else if(game.bust) message='Bust · Aufnahme zählt 0. Darts herausziehen oder weiter.';
-  else if(game.hits.length===3)message='Darts entfernen';
+  else if(game.hits.length===3)message=config.mode==='halfit'?(game.live?.halved?'Punkte halbiert · '+game.rest[game.player]:'+'+game.live.points+' Punkte')+' · Darts entfernen':'Darts entfernen';
+  else if(config.mode==='halfit')message+=' · Ziel '+DartGame.halfItTargetLabel(game.halfTarget);
   else if(clock)message+=' · Ziel '+(game.rest[game.player]===21?'Bull oder 25':game.rest[game.player]);
   else if(cricket)message+=' · Drei Markierungen schließen ein Feld';
   else if(!training && !football && game.entered[game.player]){
@@ -215,7 +217,7 @@ function renderQueuedVisit(hub){
   // Refresh only the visit chips; scores/averages remain confirmed values.
   const shown=game.live;
   const hits=queued.length?game.hits:shown?.hits||[];
-  byId('visit-label').textContent='Aufnahme · '+config.names[game.player];
+  byId('visit-label').textContent=(config.mode==='halfit'?'Runde '+(game.halfRound+1)+' · ':'Aufnahme · ')+config.names[game.player];
   byId('darts').replaceChildren(...Array.from({length:3},(_,i)=>{
     if(hits[i])return chip(hits[i],true);
     const q=queued[i-hits.length];
@@ -236,11 +238,11 @@ function renderQueuedVisit(hub){
     }else el.setAttribute('aria-label','Dart '+(i+1)+' · '+label+' vorgemerkt');
     return el;
   }));
-  byId('visit-total').textContent=queued.length?'?':shown?.points||0;
+  byId('visit-total').textContent=queued.length?'?':shown?.halved?'−'+shown.penalty:shown?.points||0;
   if(queued.length){
     const count=Math.min(3,hits.length+queued.length);
     byId('game-status').textContent=hub.reviewReady?'Aufnahme prüfen · '+count+' von 3 Darts':
-      config.names[game.player]+' · Dart '+(count+1)+' von 3';
+      config.names[game.player]+' · Dart '+(count+1)+' von 3'+(config.mode==='halfit'?' · Ziel '+DartGame.halfItTargetLabel(game.halfTarget):'');
     byId('game-status').hidden=false;
     byId('review-status').hidden=true;
   }
@@ -329,21 +331,24 @@ function render(){
   byId('players').dataset.active=String(game.player);
   const stats=DartGame.statistics(game);
   const practice=DartGame.practiceNames?.[config.mode];
-  const clock=config.mode==='clock',cricket=config.mode==='cricket',finish=config.mode==='finish';
+  const clock=config.mode==='clock',cricket=config.mode==='cricket',finish=config.mode==='finish',halfit=config.mode==='halfit';
   const training=config.mode==='segment',football=config.mode==='football';
-  document.body.classList.toggle('training-match',training||football);
+  document.body.classList.toggle('training-match',training||football||halfit);
   const legFormat=config.format==='best' && config.names.length<=2?'Best of '+(config.legs*2-1)+' Legs':'First to '+config.legs+' Legs';
   const title=[config.start,config.doubleIn?'Double In':null,config.doubleOut?'Double Out':'Straight Out',
     config.sets===1?legFormat:legFormat+' pro Satz · First to '+config.sets+' Sätze'].filter(Boolean).join(' · ');
-  byId('match').textContent=practice?practice+(finish?' · '+config.start+' Rest · Double Out':''):football?'Fußball-Darts · First to '+config.goals:training?'Segmenttraining':title+'  |  Leg '+(game.leg+1)+(config.sets>1?' · Satz '+(game.set+1):'');
+  byId('match').textContent=practice?practice+(finish?' · '+config.start+' Rest · Double Out':halfit?' · Runde '+(game.halfRound+1)+' / 9':''):football?'Fußball-Darts · First to '+config.goals:training?'Segmenttraining':title+'  |  Leg '+(game.leg+1)+(config.sets>1?' · Satz '+(game.set+1):'');
   byId('players').replaceChildren(...config.names.map((name,i)=>{
     const active=i===game.player && game.winner===null;
     const card=make('article',undefined,active?'player active':'player');
     const mainValue=clock?(game.rest[i]===22?'✓':game.rest[i]===21?'Bull':game.rest[i]):training?config.target:game.rest[i];
     card.dataset.rest=String(game.rest[i]);
     if(readOnly){
-      card.append(make('h2',name),make('strong',mainValue),make('span',football?'Tore':training?game.rest[i]+' / '+stats[i].darts:'Average '+number(stats[i].average),'meta'));
-      if(active)card.setAttribute('aria-current','true');
+      card.append(make('h2',name),make('strong',mainValue),make('span',football?'Tore':halfit?'Punkte · '+game.halfRounds[i]+' / 9 Runden':training?game.rest[i]+' / '+stats[i].darts:'Average '+number(stats[i].average),'meta'));
+      if(active){
+        card.setAttribute('aria-current','true');
+        if(halfit)card.append(make('span','Ziel · '+DartGame.halfItTargetLabel(game.halfTarget),'halfit-focus-target'));
+      }
       return card;
     }
     const heading=make('div',undefined,'player-head');
@@ -361,6 +366,7 @@ function render(){
     const metrics=clock?[['Erledigt',(game.rest[i]-1)+' / 21'],['Darts',stats[i].darts]]:
       cricket?[['Geschlossen',game.marks[i].filter(n=>n===3).length+' / 7'],['Darts',stats[i].darts]]:
       finish?[['Finishes',game.finishes+' / 3'],['Versuch',game.turn+1]]:
+      halfit?[['Runden',game.halfRounds[i]+' / 9'],['Halbiert',game.halfLosses[i]],['Darts',stats[i].darts]]:
       football?[['Tore zum Sieg',config.goals],['Balleroberungen',game.recoveries[i]]]:training?[['Treffer / Versuche',game.rest[i]+' / '+stats[i].darts],['Trefferquote',stats[i].darts?number(100*game.rest[i]/stats[i].darts)+' %':'–']]:[['Ø 3 Darts',stats[i].darts?number(stats[i].average):'–'],['Letzte',game.rows.filter(r=>r.player===i).at(-1)?.points??'–'],['Darts',stats[i].darts]];
     if(!practice&&!training&&!football)heading.append(make('small',game.legs[i]+' Legs · '+game.sets[i]+' Sets'));
     if(!practice&&!training&&!football&&metrics.length===3){
@@ -373,6 +379,7 @@ function render(){
       statsRow.append(metric);
     }
     if(active && oldPlayer!==undefined && oldPlayer!==String(game.player))card.classList.add('new-turn');
+    if(halfit&&active)heading.append(make('span','Ziel · '+DartGame.halfItTargetLabel(game.halfTarget),'halfit-focus-target'));
     card.append(heading,rest,statsRow);
     return card;
   }));
@@ -388,7 +395,7 @@ function render(){
   const previousNeedsReview=Boolean(previousVisit?.hits.some(awaitingReview));
   byId('previous-review').hidden=!previousNeedsReview;
   byId('previous-darts').replaceChildren(...(previousNeedsReview?previousVisit.hits.map(hit=>chip(hit)):[]));
-  byId('visit-total').textContent=shown?.points||0;
+  byId('visit-total').textContent=shown?.halved?'−'+shown.penalty:shown?.points||0;
   byId('visit-unit').textContent=bull?'Abstand':clock?'Ziele':football?'Tore':training?'Zieltreffer':'Punkte';
   updateVisitMessage();
   byId('manual-clear-feedback').textContent='';
@@ -405,14 +412,39 @@ function render(){
     });
     marks.replaceChildren(table);
   }
+  const halfPanel=byId('halfit-rounds');
+  if(halfPanel){
+    halfPanel.hidden=!halfit;
+    if(halfit){
+      const head=make('div',undefined,'halfit-heading');
+      head.append(make('span','Ziel · Runde '+(game.halfRound+1)+' / 9'),make('strong',DartGame.halfItTargetLabel(game.halfTarget)));
+      const table=make('table'),header=make('tr');
+      header.append(make('th','Runde'),...config.names.map(n=>make('th',n)));
+      table.append(header);
+      const visits=[...game.rows,...(game.live?[game.live]:[])];
+      DartGame.halfItTargets.forEach((target,i)=>{
+        const row=make('tr',undefined,i===game.halfRound?'current':'');
+        row.append(make('th',(i+1)+' · '+(target==='D'?'Doppel':target==='T'?'Triple':target)));
+        config.names.forEach((_,player)=>{
+          const visit=visits.find(v=>v.round===i&&v.player===player);
+          const cell=make('td',visit?visit.halved?'½ · '+visit.ending:visit.completed?'+'+visit.points:visit.points+'…':'–',
+            visit?.halved?'halved':visit?.completed?'scored':'');
+          if(visit)cell.title='Punktestand '+visit.start+' → '+visit.ending;
+          row.append(cell);
+        });
+        table.append(row);
+      });
+      halfPanel.replaceChildren(head,table);
+    }
+  }
   byId('stats-panel').hidden=Boolean(practice||training||football);
-  byId('training-rematch').textContent=football?'Revanche':'Erneut trainieren';
+  byId('training-rematch').textContent=football||halfit?'Revanche':'Erneut trainieren';
   byId('training-rematch').hidden=(!practice&&!training&&!football)||game.winner===null;
   const ball=byId('ball-status');
   ball.hidden=!football;
   ball.textContent=game.ball?'Ballbesitz · '+config.names[game.ball.player]+(game.ball.color==='red'?' · Rot':' · Grün'):'Ball frei';
-  byId('training-board-wrap').hidden=!training&&!football;
-  if(training||football)drawTrainingBoard(football);
+  byId('training-board-wrap').hidden=!training&&!football&&!halfit;
+  if(training||football||halfit)drawTrainingBoard(football);
 
   byId('stats').replaceChildren();
   const head=make('thead');
@@ -438,7 +470,7 @@ function render(){
   byId('stats').append(head,body);
   const history=game.rows.slice(-12).reverse().map(visit=>{
     const row=make('div',undefined,'history-row');
-    row.append(make('span',training?'Aufnahme':'Leg '+(visit.leg+1)+' · '+config.names[visit.player]),...visit.hits.map(hit=>chip(hit)),make('strong',visit.bust?'Bust':visit.points));
+    row.append(make('span',training?'Aufnahme':halfit?'Runde '+(visit.round+1)+' · '+config.names[visit.player]:'Leg '+(visit.leg+1)+' · '+config.names[visit.player]),...visit.hits.map(hit=>chip(hit)),make('strong',visit.halved?'½ → '+visit.ending:visit.bust?'Bust':visit.points));
     return row;
   });
   byId('history').replaceChildren(...(history.length?history:[make('p','Noch keine abgeschlossene Aufnahme.')]));
@@ -615,7 +647,7 @@ byId('drill-form').onsubmit=event=>{
   const start=Number(byId('drill-start').value);
   const notice=byId('drill-status');
   const validCount=mode==='finish'?names.length===1:mode==='cricket'?names.length>=2:names.length>=1;
-  if(!validCount||names.length>4||new Set(names).size!==names.length){
+  if(!validCount||names.length>4||new Set(mode==='halfit'?names.map(n=>n.toLowerCase()):names).size!==names.length){
     notice.textContent=mode==='finish'?'Einen Namen angeben.':'Bitte unterschiedliche Namen angeben. Cricket braucht 2–4 Spieler.';
     return;
   }
@@ -624,13 +656,15 @@ byId('drill-form').onsubmit=event=>{
     return;
   }
   notice.textContent='';
-  repeatPractice({...defaultConfig,mode,start,names,legs:1});
+  repeatPractice({...defaultConfig,mode,start:mode==='halfit'?40:start,names,legs:1});
 };
 byId('drill').onchange=()=>{
   const finish=byId('drill').value==='finish';
   byId('drill-start').disabled=!finish;
   byId('drill-points').hidden=!finish;
-  byId('drill-rules').textContent=finish?'Drei erfolgreiche Finishes. Pro Versuch hast du drei Darts.':
+  const half=byId('drill').value==='halfit';
+  byId('drill-start-button').textContent=half?'Spiel starten':'Training starten';
+  byId('drill-rules').textContent=half?'40 Startpunkte · 9 Runden mit je 3 Darts: 15, 16, Doppel (D1–D20), 17, 18, Triple (T1–T20), 19, 20, Bull (25/50). Nur passende Treffer zählen mit ihrem Feldwert. Bei 0 passenden Treffern wird der Punktestand halbiert (aufgerundet). Die meisten Punkte gewinnen. Bei Gleichstand teilen sich die Besten den Sieg.':finish?'Drei erfolgreiche Finishes. Pro Versuch hast du drei Darts.':
     byId('drill').value==='clock'?'Triff 1 bis 20 der Reihe nach, danach 25 oder Bull. Jeder Ring zählt einmal.':
     'Schließe 15 bis 20 und Bull mit je drei Markierungen. Weitere Treffer punkten, solange das Feld bei anderen offen ist. Wer alles schließt und die meisten Punkte hat, gewinnt. Gleichstand reicht.';
 };

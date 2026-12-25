@@ -33,7 +33,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
  zoom.onclose=()=>{if(!zoom.open)board.replaceChildren()};
  const clearActions=make('div',undefined,'actions review-controls');
  clearActions.append(openBoard,$('all-thrown'),$('manual-clear'));
- right.append(q('.visit'),$('review-status'),$('pending-dart'),$('knockout'),$('missing-visit'),$('previous-review'),$('cricket-marks'),$('ball-status'),$('game-status'),clearActions,$('manual-clear-feedback'));
+ right.append(q('.visit'),$('review-status'),$('pending-dart'),$('knockout'),$('missing-visit'),$('previous-review'),$('cricket-marks'),$('halfit-rounds'),$('ball-status'),$('game-status'),clearActions,$('manual-clear-feedback'));
  const manual=btn('Manuelle Eingabe',()=>window.openEntry()),options=btn('',()=>more.showModal());
  options.ariaLabel='Weitere Optionen';options.append(icon('more'));manual.prepend(icon('pen'));$('undo').prepend(icon('undo'));
  bar.append($('undo'),manual,$('next'),options);
@@ -97,7 +97,18 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
    const box=$('final');box.replaceChildren();
    if(game.winner===null){box.append(make('h2','Partie läuft'));return}
    if(DartGame.practiceNames[config.mode]){
-     box.append(make('p',DartGame.practiceNames[config.mode],'eyebrow'),make('h2',config.names[game.winner]+' gewinnt','won'));
+     box.append(make('p',DartGame.practiceNames[config.mode],'eyebrow'),make('h2',DartGame.winnerLabel(game),'won'));
+     if(config.mode==='halfit'){
+       const stats=DartGame.statistics(game);
+       const order=config.names.map((_,i)=>i).sort((a,b)=>game.rest[b]-game.rest[a]);
+       const table=make('table'),head=make('tr');
+       head.append(...['Spieler','Punkte','Halbiert','Darts'].map(x=>make('th',x)));table.append(head);
+       order.forEach(i=>{
+         const row=make('tr',undefined,game.winners.includes(i)?'won':'');
+         row.append(make('td',config.names[i]),make('td',game.rest[i]),make('td',game.halfLosses[i]),make('td',stats[i].darts));table.append(row);
+       });
+       box.append(table);return;
+     }
      DartGame.statistics(game).forEach((stat,i)=>{
        const score=config.mode==='cricket'?game.rest[i]+' Punkte':config.mode==='clock'?Math.min(21,game.rest[i]-1)+' Ziele':game.finishes+' Finishes';
        box.append(make('p',config.names[i]+' · '+score+' · '+stat.darts+' Darts'));

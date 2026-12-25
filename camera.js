@@ -226,7 +226,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 25.3';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 25.4';
   },
   heartbeat(ready,recovered){
     phoneImages++;
@@ -334,7 +334,7 @@ function searchDart(change,w,h,threshold,direction,options){
     return Promise.resolve(fallbackSearch(change,w,h,threshold,direction,options));
   }
   if(!visionWorker){
-    const current=visionWorker=new Worker('vision-worker.js?v=25.3');
+    const current=visionWorker=new Worker('vision-worker.js?v=25.4');
     current.onmessage=({data})=>{
       if(current!==visionWorker)return;
       const pending=workerPending;
@@ -889,7 +889,7 @@ function autoStart(){
     const canvas=document.createElement('canvas');canvas.width=aw;canvas.height=ah;
     const ctx=canvas.getContext('2d');ctx.drawImage(frame,0,0,aw,ah);
     const img=ctx.getImageData(0,0,aw,ah).data;
-    const worker=new Worker('auto-board.js?v=25.3');
+    const worker=new Worker('auto-board.js?v=25.4');
     autoJob={worker,timer:setTimeout(()=>finish(null),15000)};
     worker.onmessage=e=>{
       const r=e.data;if(r?.sets)r.sets=r.sets.map(set=>set.map(([x,y])=>[x*w/aw,y*h/ah]));

@@ -45,7 +45,65 @@
     return g;
   }
 
-  const practiceNames={clock:'Around the Clock',cricket:'Cricket',finish:'Checkout-Training'};
+  const practiceNames={clock:'Around the Clock',cricket:'Cricket',finish:'Checkout-Training',halfit:'Half It'};
+  // Standard nine-round Halve It: scores, not marks. Bull is a separate round.
+  const halfItTargets=Object.freeze(['15','16','D','17','18','T','19','20','Bull']);
+  function halfItTargetLabel(target){
+    return target==='D'?'Doppel (D1–D20)':target==='T'?'Triple (T1–T20)':target==='Bull'?'Bull (25 / 50)':target;
+  }
+  function halfItCredit(target,hit){
+    if(!hit||!hit.points)return 0;
+    const label=hit.label;
+    const valid=target==='D'?/^D/.test(label):target==='T'?/^T/.test(label):
+      target==='Bull'?label==='25'||label==='Bull':label.replace(/^[DT]/,'')===target;
+    return valid?hit.points:0;
+  }
+  function winnerLabel(g){
+    const winners=g.winners?.length?g.winners:g.winner===null?[]:[g.winner];
+    if(!winners.length)return '';
+    return winners.length>1?'Gleichstand: '+winners.map(i=>g.config.names[i]).join(' & '):g.config.names[winners[0]]+' gewinnt';
+  }
+  function halfIt(config,actions){
+    const g=fresh(config),count=config.names.length;
+    g.rest.fill(40);
+    g.halfRound=0;g.halfTarget=halfItTargets[0];
+    g.halfLosses=Array(count).fill(0);g.halfRounds=Array(count).fill(0);
+    g.winners=[];
+    let atStart=40,points=0,halved=false;
+    const visit=()=>({leg:0,round:g.halfRound,target:g.halfTarget,player:g.player,
+      hits:g.hits,points,start:atStart,ending:g.rest[g.player],halved,penalty:halved?atStart-g.rest[g.player]:0,
+      completed:g.hits.length===3});
+    for(const action of actions){
+      if(g.winner!==null||action.key!==key(g))throw Error('Diese Korrektur würde spätere Aufnahmen ändern.');
+      if(action.type==='end'){
+        if(g.hits.length!==3)throw Error('Half It: Bitte alle drei Darts erfassen (Fehlwürfe als 0).');
+        g.rows.push(visit());g.turn++;g.player=g.turn%count;
+        g.halfRound=Math.floor(g.turn/count);g.halfTarget=halfItTargets[g.halfRound];
+        g.hits=[];points=0;halved=false;atStart=g.rest[g.player];
+        continue;
+      }
+      const hit=parseHit(action.label);
+      if(action.type!=='hit'||!hit||g.hits.length===3)throw Error('Half-It-Aufnahme beendet.');
+      const credit=halfItCredit(g.halfTarget,hit);
+      points+=credit;g.rest[g.player]+=credit;
+      g.hits.push({...hit,id:action.id,source:action.source,credit,event:credit?'+'+credit:'0'});
+      if(g.hits.length===3){
+        if(!points){
+          g.rest[g.player]=Math.ceil(atStart/2);halved=true;g.halfLosses[g.player]++;
+          g.hits[2].event='½ · −'+(atStart-g.rest[g.player]);
+        }
+        g.halfRounds[g.player]++;
+        if(g.halfRound===halfItTargets.length-1&&g.player===count-1){
+          const best=Math.max(...g.rest);
+          g.winners=g.rest.flatMap((score,i)=>score===best?[i]:[]);
+          // Keep the existing winner sentinel for shared match-end handling.
+          g.winner=g.winners[0];
+        }
+      }
+    }
+    g.live=g.hits.length?visit():null;
+    return g;
+  }
   const targets=['20','19','18','17','16','15','Bull'];
   function practice(config,actions){
     const g=fresh(config);
@@ -131,6 +189,7 @@
   }
 
   function play(config,actions) {
+    if(config.mode==='halfit')return halfIt(config,actions);
     if(Object.hasOwn(practiceNames,config.mode))return practice(config,actions);
     if(config.mode==='football')return football.play(config,actions,fresh(config),parseHit,key);
     if(config.mode==='segment')return train(config,actions);
@@ -277,13 +336,13 @@
     return [];
   }
   function availableCheckout(g){
-    if(g.bull||g.winner!==null||g.legWinner!==null||g.bust||!g.entered[g.player]||g.visitDone)return [];
+    if(g.config.mode==='halfit'||g.bull||g.winner!==null||g.legWinner!==null||g.bust||!g.entered[g.player]||g.visitDone)return [];
     const limit=g.config.bullLimitEnabled&&g.config.names.length>1?g.config.bullLimit:Infinity;
     const available=Math.min(3-g.hits.length,limit-(g.legDarts?.[g.player]||0));
     for(let n=1;n<=available;n++){const route=checkout(g.rest[g.player],n,g.config.doubleOut);if(route.length)return route;}
     return [];
   }
-  const api={availableCheckout,practiceNames,targets,botShot,parseHit,play,key,statistics,checkout};
+  const api={availableCheckout,practiceNames,targets,halfItTargets,halfItTargetLabel,halfItCredit,winnerLabel,botShot,parseHit,play,key,statistics,checkout};
   if(typeof module!=='undefined')module.exports=api;
   else root.DartGame=api;
 })(globalThis);

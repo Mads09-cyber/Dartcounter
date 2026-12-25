@@ -1,6 +1,6 @@
 'use strict';
 // Heavy connected-component search stays off the browser UI thread normally.
-importScripts('vision.js?v=25.3');
+importScripts('vision.js?v=25.4');
 const searchFrame=Darts.createFrameSearch();
 self.onmessage=({data})=>{
   const {request,change,width,height,threshold,direction,options}=data;
