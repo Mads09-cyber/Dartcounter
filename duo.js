@@ -9,6 +9,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
   const CLEAR_TIMEOUT=8000;let waitSince=null,waitRevision=-1,waitTurn=null;
   const count=()=>board.game.hits.length+unbooked.length;
   const visitLimit=()=>board.game.bull?1:board.game.config.bullLimitEnabled&&board.game.config.names.length>1&&Number.isInteger(board.game.config.bullLimit)&&board.game.legDarts?Math.min(3,board.game.config.bullLimit-board.game.legDarts[board.game.player]+board.game.hits.length):3;
+  const editingReview=()=>reviewRequested&&!!byId('input-sheet')?.open;
   const reviewReady=()=>unbooked.length>0&&(reviewRequested||count()>=visitLimit());
   // The number shown in the review panel is rounded to whole percent.
   // That same displayed share is now the sole threshold for a suggested field.
@@ -95,7 +96,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
       window.dispatchEvent(new CustomEvent('camera-trial',{detail:detailText+(Number.isFinite(detail.picked?.certainty)?' → '+label+' · Modellgewicht '+Math.round(detail.picked.certainty*100)+' %':'')+(detail.reason?' · '+detail.reason:'')}));
       return true;
     }
-    if(board.botTurn||board.locked()||board.missingDarts||reviewRequested||count()>=visitLimit())return false;
+    if(board.botTurn||board.locked()||board.missingDarts||editingReview()||count()>=visitLimit())return false;
     if(board.game.bull){
       const picked=detail.picked;
       const pos=picked.bounce?undefined:picked.cloud?.center||picked.position||picked.point;
@@ -187,7 +188,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     const observations=freshClear();
     if(unbooked.length){
       waitSince=null;
-      if((manualCleared||observations?.some(r=>r.removed))&&!reviewRequested){
+      if((manualCleared||count()>=visitLimit())&&!reviewRequested){
         reviewRequested=true;checkpoint();
       }
       return;
@@ -195,7 +196,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     if(!board.game.hits.length){manualCleared=false;waitSince=null;return;}
     if(!board.locked()){
       waitSince=null;
-      if((manualCleared||observations)&& (manualCleared||observations?.some(r=>r.removed)))board.setMissingDarts(true);
+      if(manualCleared)board.setMissingDarts(true);
       return;
     }
     if(byId('input-sheet')?.open){waitSince=null;return;}
@@ -264,7 +265,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     get testing(){return testing},
     get ready(){return active.length>0},
     get watchClear(){return !testing&&!finished&&count()>0},
-    get hold(){return Boolean(board.botTurn)||board.missingDarts||reviewRequested||count()>=visitLimit()},
+    get hold(){return Boolean(board.botTurn)||board.missingDarts||editingReview()||count()>=visitLimit()},
     get reviewReady(){return reviewReady();},
     get hasUnresolved(){return unbooked.length>0;},
     get queued(){return unbooked.map(item=>({label:item.confirmation?'?':item.label,uncertain:!!item.confirmation,yellow:!!item.meta?.autoYellow}));},
@@ -343,7 +344,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
     },
     hit(id,hit){
       if(id==='B'&&window.dartCameraCount===1)return false;
-      if(board.botTurn||hit.turn!==turn()||(!testing&&(board.locked()||board.missingDarts)))return false;
+      if(board.botTurn||hit.turn!==turn()||(!testing&&(board.locked()||board.missingDarts||editingReview())))return false;
       clears.delete(id);
       update();
       if(!active.includes(id))return false;
@@ -362,7 +363,7 @@ if(!readOnly && new URLSearchParams(location.search).get('camera')!=='1'&&!windo
         window.dispatchEvent(new CustomEvent('camera-trial',{detail:'Kamera '+id+' · Dart verschwunden'}));
         return true;
       }
-      if(board.botTurn||knockout||board.locked()||board.missingDarts||reviewRequested||fusion.waiting()||
+      if(board.botTurn||knockout||board.locked()||board.missingDarts||editingReview()||fusion.waiting()||
         count()>=3)return false;
       const shotIds=board.matchCameraShots(id,event.shotIds.filter(shotId=>!resolvedFalls.has(shotId)),unbooked);
       if(!shotIds.length)return false;

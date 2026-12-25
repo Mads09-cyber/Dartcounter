@@ -92,7 +92,7 @@
     for(let i=0;i<20;i++){
       for(const offset of [-.045,0,.045]){
         const angle=i*Math.PI/10+offset;
-        for(const radius of [59,140,102,104,165,167]){
+        for(const radius of [59,140,102,104,165,167,174,177]){
           sample(Math.sin(angle)*radius,-Math.cos(angle)*radius);
         }
       }
@@ -147,14 +147,16 @@
     if(!colors)return point;
     const limit=Math.min(3,margin);
     const original=score(...point);
-    if(!original[0]||wireDistance(...point)>limit||!colors.has(original[1]))return point;
-    const choices=new Map([[original[1],{point,distance:0}]]);
+    if(wireDistance(...point)>limit||!colors.has(original[1]))return point;
+    const choices=new Map([[original[1],{point,distance:0,points:[{point,distance:0}]}]]);
     for(let x=-limit;x<=limit;x+=.5)for(let y=-limit;y<=limit;y+=.5){
       const distance=Math.hypot(x,y);
       if(distance>limit)continue;
       const option=[point[0]+x,point[1]+y];
       const [points,label]=score(...option);
-      if(points&&(!choices.has(label)||distance<choices.get(label).distance))choices.set(label,{point:option,distance});
+      if(!choices.has(label))choices.set(label,{point:option,distance,points:[]});
+      const entry=choices.get(label);entry.points.push({point:option,distance});
+      if(distance<entry.distance)Object.assign(entry,{point:option,distance});
     }
     // At crossings and on unusual boards, all plausible fields must have a usable sample.
     if(choices.size<2||[...choices.keys()].some(label=>!colors.has(label)))return point;
@@ -170,7 +172,14 @@
       }
     }
     for(const [label,count] of votes){
-      if(label!==original[1]&&count>=4)return choices.get(label).point;
+      if(label!==original[1]&&count>=4){
+        // A strong colour vote supports the interior of this physical bed,
+        // not a point exactly on the nearest mathematical wire. Stay within
+        // the original measured uncertainty and no more than 1 mm deeper.
+        const entry=choices.get(label);
+        return entry.points.filter(p=>p.distance<=entry.distance+1)
+          .sort((a,b)=>Math.min(1,wireDistance(...b.point))-Math.min(1,wireDistance(...a.point))||a.distance-b.distance)[0].point;
+      }
     }
     return point;
   }

@@ -52,7 +52,7 @@ const deepDarts=(()=>{
       distance(p.point,measured)<=8&&!old.some(t=>distance(p.point,t.boardPoint)<5));
     return tips.length===1?tips[0]:null;
   }
-  return {start,predict,match};
+  return {start,predict,match,get state(){return ready?'DeepDarts bereit':worker?'DeepDarts lädt':'DeepDarts nicht bereit · Geometrie aktiv'}};
 })();
 
 window.DartCameras={};
@@ -66,8 +66,9 @@ const diagnostics=document.createElement('p');
 diagnostics.className='muted';
 caption.after(diagnostics);
 let stabilize=null,analysisCost=0,workerRetry=0;
-let retryObservation=false;
+let retryObservation=false,wasHeld=false;
 let sampleStart=0,frames=0,boardInfo='';
+let lastNeuralState='';
 function updateDiagnostics(now){
   frames++;
   if(sampleStart&&now-sampleStart<1200)return;
@@ -75,7 +76,8 @@ function updateDiagnostics(now){
   sampleStart=now;
   frames=0;
   diagnostics.textContent='Empfang '+video.videoWidth+' × '+video.videoHeight+
-    ' · Analyse '+raw.width+' × '+raw.height+rate+boardInfo;
+    ' · Analyse '+raw.width+' × '+raw.height+rate+boardInfo+' · '+deepDarts.state;
+  if(phone&&lastNeuralState!==deepDarts.state){lastNeuralState=deepDarts.state;phone.notice?.(cameraState.textContent+' · '+deepDarts.state,cameraState.dataset.state||'idle');}
 }
 function describeBoard(){
   const diameters=[];
@@ -224,7 +226,7 @@ const remote=phone?null:window.FrogPhone.receiver(id,{
     }else{
       context.drawImage(img,0,0,canvas.width,canvas.height);drawCalibration();drawPoint();mirrorMatchPreview();
     }
-    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 23.8.4';
+    if(!remote.running)liveInfo.textContent='Ersatzbild direkt vom Handy · Version 25.3';
   },
   heartbeat(ready,recovered){
     phoneImages++;
@@ -306,7 +308,7 @@ function detectStatus(message,state='idle'){
   if(cameraState.textContent!==message)cameraState.textContent=message;
 }
 detectStatus('Treffererkennung wartet auf Kamera und leere Referenz.');
-let movingFrames=0, clearFrames=0, clearSince=0, motionWindow=0, measuredPixels=[], inverse=null;
+let movingFrames=0, clearFrames=0, clearSince=0, motionWindow=0, measuredPixels=[], searchPixels=[], inverse=null;
 let localStream, peer, points=[], transform, marking=false;
 let empty, reference, boardColors, previous, quiet=0, candidate, lastPoint;
 let lastTime=-1, awaitingClear=false, rearmRequested=null, canSetEmptyReference=false, tracked=[];
@@ -332,7 +334,7 @@ function searchDart(change,w,h,threshold,direction,options){
     return Promise.resolve(fallbackSearch(change,w,h,threshold,direction,options));
   }
   if(!visionWorker){
-    const current=visionWorker=new Worker('vision-worker.js?v=25.2');
+    const current=visionWorker=new Worker('vision-worker.js?v=25.3');
     current.onmessage=({data})=>{
       if(current!==visionWorker)return;
       const pending=workerPending;
@@ -500,7 +502,7 @@ function resetVision() {
   hub().feed(id,false);
   points=[];transform=null;marking=false;empty=null;reference=null;previous=null;
   frozen=null;fit=null;drag=null;uncertainty=0;calibrationOptions.hidden=true;
-  lastPoint=null;candidate=null;lastTime=-1;measuredPixels=[];inverse=null;movingFrames=0;clearFrames=0;motionWindow=0;
+  lastPoint=null;candidate=null;lastTime=-1;measuredPixels=[];searchPixels=[];inverse=null;movingFrames=0;clearFrames=0;motionWindow=0;
   tracked=[];referenceClear=false;clearCandidate=null;awaitingClear=false;rearmRequested=null;canSetEmptyReference=false;quiet=0;
   clearTurn=null;clearConfirmed=false;removedThisTurn=false;
   rearmButton.textContent=defaultRearmLabel();
@@ -871,6 +873,7 @@ function autoStart(){
     automatic=result;autoIndex=0;showAutomatic();
     // The foreshortened side is farther from the camera. The tip points
     // towards the near side. Leave the existing choice for ambiguous views.
+    if(!fit){modeAuto('manual');note.textContent='Automatische Punkte ungültig · bitte manuell markieren.';return;}
     const center=fit.project(0,0);
     const edge=Array.from({length:36},(_,i)=>fit.project(170*Math.cos(i*Math.PI/18),170*Math.sin(i*Math.PI/18)));
     const dx=Math.min(...edge.map(p=>p[0]))+Math.max(...edge.map(p=>p[0]))-2*center[0];
@@ -882,11 +885,17 @@ function autoStart(){
     detectStatus('Schablone und Spitzenrichtung prüfen','setup');
   };
   try{
-    const img=frame.getContext('2d').getImageData(0,0,w,h).data;
-    const worker=new Worker('auto-board.js?v=23.0');
-    autoJob={worker,timer:setTimeout(()=>finish(null),6500)};
-    worker.onmessage=e=>finish(e.data);worker.onerror=()=>finish(null);
-    worker.postMessage({image:img,w,h},[img.buffer]);
+    const scale=Math.min(1,1200/Math.max(w,h)),aw=Math.round(w*scale),ah=Math.round(h*scale);
+    const canvas=document.createElement('canvas');canvas.width=aw;canvas.height=ah;
+    const ctx=canvas.getContext('2d');ctx.drawImage(frame,0,0,aw,ah);
+    const img=ctx.getImageData(0,0,aw,ah).data;
+    const worker=new Worker('auto-board.js?v=25.3');
+    autoJob={worker,timer:setTimeout(()=>finish(null),15000)};
+    worker.onmessage=e=>{
+      const r=e.data;if(r?.sets)r.sets=r.sets.map(set=>set.map(([x,y])=>[x*w/aw,y*h/ah]));
+      finish(r);
+    };worker.onerror=()=>finish(null);
+    worker.postMessage({image:img,w:aw,h:ah},[img.buffer]);
   }catch{finish(null)}
 }
 byId('auto-calibrate').onclick=autoStart;
@@ -974,18 +983,20 @@ canvas.addEventListener('pointerup',endDrag);
 canvas.addEventListener('pointercancel',endDrag);
 function installCalibration(){
   const width=raw.width,height=raw.height;
-  const mask=new Int32Array(width*height);
-  let length=0;
+  const mask=new Int32Array(width*height),search=new Int32Array(width*height);
+  let length=0,searchLength=0;
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
     const xy=fit.map(x,y);
-    if(xy[0]*xy[0]+xy[1]*xy[1]<=195*195)mask[length++]=y*width+x;
+    const r2=xy[0]*xy[0]+xy[1]*xy[1];
+    if(r2<=195*195)mask[length++]=y*width+x;
+    if(r2<=235*235)search[searchLength++]=y*width+x;
   }
   if(length<width*height*.05 || length>width*height*.9){
     status('Die Scheibe nimmt zu wenig oder zu viel Bildfläche ein. Richte die Kamera neu aus.');
     return false;
   }
   transform=fit.map;inverse=fit.project;uncertainty=Math.max(fit.rms,autoRms);
-  measuredPixels=mask.subarray(0,length);
+  measuredPixels=mask.subarray(0,length);searchPixels=search.subarray(0,searchLength);
   boardInfo=describeBoard();
   sampleStart=0;
   marking=false;frozen=null;calibrationOptions.hidden=true;
@@ -1168,8 +1179,9 @@ function areaInMotion(a,b,offset,limit,fraction){
 function difference(a,b,threshold,values,offset){
   let count=0;
   const shift=offset||unshifted, r=shift[0],g=shift[1],bl=shift[2];
-  for(let n=0;n<measuredPixels.length;n++){
-    const i=measuredPixels[n],k=i*4;
+  const mask=values&&searchPixels.length?searchPixels:measuredPixels;
+  for(let n=0;n<mask.length;n++){
+    const i=mask[n],k=i*4;
     const value=Math.max(Math.abs(a[k]-b[k]-r),Math.abs(a[k+1]-b[k+1]-g),Math.abs(a[k+2]-b[k+2]-bl));
     if(value>=threshold){
       count++;
@@ -1442,6 +1454,9 @@ async function processObservation(image,w,h,epoch,actualImage=image) {
     return;
   }
   const observationTurn=hub().turn();
+  const held=!!hub().hold||(!hub().testing&&turnLocked());
+  if(wasHeld&&!held&&!awaitingClear&&!rearmRequested)retryObservation=true;
+  wasHeld=held;
   if(observationTurn!==clearTurn){
     const hadTurn=clearTurn!==null;
     endSearch();
@@ -1512,7 +1527,7 @@ async function processObservation(image,w,h,epoch,actualImage=image) {
           clearSince=now;
           if(!takingReference&&cleared===true)clearCandidate=image;
         }
-        const needsStrongWait=takingReference||cleared===2;
+        const needsStrongWait=takingReference||cleared===2||!releasePhase;
         if(clearFrames<(takingReference?5:needsStrongWait?3:2)||
           now-clearSince<(takingReference?650:needsStrongWait?320:170))return;
         removedThisTurn||=tracked.some(dart=>dart.turn===observationTurn);
@@ -1608,7 +1623,7 @@ async function processObservation(image,w,h,epoch,actualImage=image) {
   }
   const oldShift=brightnessOffset(reference,empty);
   let connected=0;
-  for(const i of measuredPixels){
+  for(const i of (searchPixels.length?searchPixels:measuredPixels)){
     if(!changed[i])continue;
     const now=colorDistance(image,empty,i,emptyShift);
     const before=colorDistance(reference,empty,i,oldShift);
@@ -1787,7 +1802,7 @@ async function processObservation(image,w,h,epoch,actualImage=image) {
     }
   }
   const cloud=window.FrogPrecision?.estimate({shape,stable,map:transform,tracks:trackMotion,margin,scatter,
-    weak:weakSignal||glareRisk,base:measuredPoint,deep:deepObservation,uncertainty});
+    weak:weakSignal||glareRisk,base:shape.partial||shape.shaftOnly?measuredPoint:scoredPoint,deep:deepObservation,uncertainty});
   const hidden=!!(shape.partial||cloud?.cover);
   const review=glareRisk?'Heller Reflex möglich':deepReview?deepReview:weakSignal?'Schwache Bildänderung':shape.shaftOnly?'Spitze verdeckt':shape.partial?'Spitze teilweise verdeckt':
     usedColor?'Nahe am Draht · Farbhinweis genutzt':nearWire?'Nahe am Draht':

@@ -15,7 +15,7 @@
           (image[i+row]*(1-fx)+image[i+row+4]*fx)*fy;
       }
       const r=channel(0),g=channel(1),b=channel(2);
-      if(Math.max(r,g)<b+8||Math.abs(r-g)<12)return 0;
+      if(Math.max(r,g)<b+4||Math.abs(r-g)<8)return 0;
       return (r-g)/Math.max(92,r+g);
     }
     function scan(angle,radius){
@@ -24,24 +24,27 @@
       const a=project(-4),b=project(4);
       if(Math.hypot(a[0]-b[0],a[1]-b[1])<4)return null;
       const samples=[];
-      for(let k=-36;k<=36;k++)samples.push(chroma(...project(k/4)));
-      // Compare with the neighbouring single beds (also the surround at D).
-      const edge=median([...samples.slice(0,5),...samples.slice(-5)]);
-      const center=median(samples.slice(30,43))-edge;
-      if(Math.abs(center)<.13)return null;
-      const sign=Math.sign(center),threshold=Math.max(.105,Math.abs(center)*.50);
-      const match=i=>(samples[i]-edge)*sign>=threshold&&samples[i]*sign>.075;
-      let mid=36;
-      if(!match(mid)){
-        mid=[35,37,34,38,33,39].find(match);
-        if(mid===undefined)return null;
+      for(let k=-48;k<=48;k++)samples.push(chroma(...project(k/4)));
+      // Independently locate the two physical edges instead of assuming
+      // the nominal centre is already inside the coloured bed.
+      const background=median([...samples.slice(0,5),...samples.slice(-5)]);
+      let best=null;
+      for(const sign of [-1,1]){
+        const strengths=samples.map(v=>(v-background)*sign);
+        const peak=Math.max(...strengths.slice(16,-16));
+        if(peak<.075)continue;
+        const threshold=Math.max(.055,peak*.40);
+        const match=i=>strengths[i]>=threshold&&samples[i]*sign>.04;
+        for(let i=1;i<96;i++){
+          if(!match(i))continue;
+          const lo=i;while(i<96&&match(i+1))i++;
+          const hi=i,span=(hi-lo+1)/4,offset=(lo+hi-96)/8;
+          if(lo<=1||hi>=95||span<4.5||span>11||Math.abs(offset)>6)continue;
+          const quality=peak*span/(1+Math.abs(offset)*.12);
+          if(!best||quality>best.quality)best={sign,offset,span,quality};
+        }
       }
-      let lo=mid,hi=mid;
-      while(lo>0&&match(lo-1))lo--;
-      while(hi<72&&match(hi+1))hi++;
-      const span=(hi-lo+1)/4,offset=(lo+hi-72)/8;
-      if(lo===0||hi===72||span<4.75||span>11||Math.abs(offset)>3)return null;
-      return {sign,offset,span};
+      return best;
     }
     function measure(radius,i){
       const rays=[-.105,-.07,-.035,0,.035,.07,.105]
@@ -58,22 +61,21 @@
     let count=0;
     const rings=[103,166].map(radius=>{
       const row=Array.from({length:20},(_,i)=>measure(radius,i));
-      return row.map((bed,i)=>{
-        const left=row[(i+19)%20],right=row[(i+1)%20];
-        // Ignore isolated coloured clutter. Trust a local bed when at least
-        // one neighbouring sector has a plausible opposite colour.
-        const adjacent=[left,right].filter(n=>n&&bed&&n.sign!==bed.sign&&Math.abs(n.center-bed.center)<=2);
-        let offset=0,half=4,pad=.25;
-        if(adjacent.length){
-          count++;
-          const avg=adjacent.reduce((sum,n)=>sum+n.center,0)/adjacent.length;
-          offset=clamp(.8*bed.center+.2*avg,-2.5,2.5);
-          half=clamp(bed.span/2,3.8,4.7);
-          pad=.45;
+      const supported=row.map((bed,i)=>{
+        const adjacent=[row[(i+19)%20],row[(i+1)%20]].filter(n=>n&&bed&&n.sign!==bed.sign&&Math.abs(n.center-bed.center)<=3.5);
+        return adjacent.length?bed:null;
+      });
+      const trusted=supported.filter(Boolean);
+      return supported.map((bed,i)=>{
+        if(bed)count++;
+        else if(trusted.length>=8){
+          const neighbours=[];
+          for(let gap=1;gap<=3;gap++)for(const j of [(i+20-gap)%20,(i+gap)%20])if(supported[j])neighbours.push(supported[j]);
+          const pool=neighbours.length>=2?neighbours:trusted;
+          bed={center:median(pool.map(n=>n.center)),span:median(pool.map(n=>n.span))};
         }
-        // Slight allowance at the single wires. Never add padding on
-        // the miss side of the outer double wire.
-        return [radius+offset-half-pad,radius+offset+half+(radius===103?pad:0)];
+        const offset=bed?clamp(bed.center,-5,5):0,half=bed?clamp(bed.span/2,2.75,5):4;
+        return [radius+offset-half,radius+offset+half];
       });
     });
     const target=[20,99,107,162,170,190];
@@ -133,3 +135,4 @@
   }
   root.BoardRegistration={refine,tracker};
 })(globalThis);
+

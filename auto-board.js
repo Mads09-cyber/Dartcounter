@@ -24,16 +24,16 @@
    }
    return m.map(r=>r[n]);
  }
- function mask(data,w,h,greenRatio){
+ function mask(data,w,h,greenRatio,tolerant=false){
    const a=new Int8Array(w*h);
    for(let i=0;i<a.length;i++){
      const r=data[4*i],g=data[4*i+1],b=data[4*i+2];
-     if(r>g*1.27+8&&r>b*1.12+5&&r>50)a[i]=1;
-     else if(g>r*1.17+8&&g>b*greenRatio+3&&g>42)a[i]=-1;
+     if(tolerant?r-g>Math.max(9,(r+g)*.055)&&r>b+8&&g-b<(r-g)*1.25&&r>42:r>g*1.27+8&&r>b*1.12+5&&r>50)a[i]=1;
+     else if(tolerant?g-r>Math.max(8,(g+r)*.045)&&g>=b*.91&&g>37:g>r*1.17+8&&g>b*greenRatio+3&&g>42)a[i]=-1;
    }
    return a;
  }
- function bulls(m,w,h){
+ function bulls(m,w,h,tolerant=false){
    const q=new Int32Array(m.length),seen=new Uint8Array(m.length),out=[];
    for(let i=0;i<m.length;i++){
      if(seen[i]||m[i]!==1)continue;
@@ -41,9 +41,9 @@
      for(let j=0;j<count;j++){
        const k=q[j],u=k%w,v=(k/w)|0;
        x+=u;y+=v;l=Math.min(l,u);r=Math.max(r,u);t=Math.min(t,v);b=Math.max(b,v);
-       for(const next of [k-1,k+1,k-w,k+w])if(m[next]===1&&!seen[next]){seen[next]=1;q[count++]=next}
+       for(const next of [u>0?k-1:-1,u<w-1?k+1:-1,k-w,k+w])if(next>=0&&next<m.length&&m[next]===1&&!seen[next]){seen[next]=1;q[count++]=next}
      }
-     if(count<6||count>w*h*.01||count<.36*(r-l+1)*(b-t+1))continue;
+     if(count<(tolerant?4:6)||count>w*h*.01||count<.36*(r-l+1)*(b-t+1))continue;
      x/=count;y/=count;
      if(Math.min(x,w-x,y,h-y)<w*.04)continue;
      let hits=0;
@@ -51,10 +51,10 @@
        const a=j*TAU/32;
        for(let s=.65;s<=1.35;s+=.14){
          const u=Math.round(x+(r-l+1)*s*Math.cos(a)),v=Math.round(y+(b-t+1)*s*Math.sin(a));
-         if(m[v*w+u]===-1){hits++;break}
+         if(u>=0&&u<w&&v>=0&&v<h&&m[v*w+u]===-1){hits++;break}
        }
      }
-     if(hits>=13)out.push({x,y,hits,count});
+     if(hits>=(tolerant?9:13))out.push({x,y,hits,count});
    }
    return out.sort((a,b)=>b.hits-a.hits||b.count-a.count).slice(0,4)
  }
@@ -164,9 +164,9 @@
    const c=Math.cos(offset*step),s=Math.sin(offset*step);
    return (x,y)=>project(c*x-s*y,s*x+c*y);
  }
- function measure(data,w,h,ratio){
+ function measure(data,w,h,ratio,tolerant=false){
    if(data?.length!==4*w*h||Math.min(w,h)<120)fail();
-   const m=mask(data,w,h,ratio),centers=bulls(m,w,h);
+   const m=mask(data,w,h,ratio,tolerant),centers=bulls(m,w,h,tolerant);
    let best=null;
    for(const bull of centers)try{
      let project=initial(m,w,h,bull),report;
@@ -199,7 +199,7 @@
    // Try a more tolerant colour mask for a cold, strongly lit board only
    // if strict detection failed. Keep the final geometric checks unchanged.
    try{return measure(data,w,h,1.01)}
-   catch{return measure(data,w,h,.95)}
+   catch{try{return measure(data,w,h,.95)}catch{return measure(data,w,h,.91,true)}}
  }
  const api={detect};if(typeof module==='object')module.exports=api;else root.FrogAutoBoard=api;
 })(globalThis);
@@ -211,3 +211,4 @@ if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
     }catch(error){self.postMessage({error:error.message})}
   };
 }
+

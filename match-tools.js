@@ -12,7 +12,10 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   }
   const personal=byId('personal'),progress=byId('personal-info');
   const recent=new Map();
-  let model=null,scheduled=0;
+  let model=null,scheduled=0,localProfiles=[];
+  const seed=window.FrogPersonalProfile;
+  const seedProfiles=()=>load(storage+'-seed-off',false)?[]:(seed?.profiles||[]).filter(FrogAdaptive.validProfile);
+  const profiles=()=>[...localProfiles,...seedProfiles().filter(p=>!localProfiles.some(q=>q.camera===p.camera&&q.edge===p.edge&&q.pose.every((x,i)=>Math.abs(x-p.pose[i])<=12)))];
   const confirmVisit=make('button','Aufnahme fürs Lernen bestätigen');
   confirmVisit.type='button';
   confirmVisit.hidden=true;
@@ -43,31 +46,34 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     const rows=load(storage,[]);
     return Array.isArray(rows)?rows:[];
   };
+  if(seed&&!load(storage+'-seed-version',0)){
+    save(storage+'-enabled',true);save(storage+'-personal',true);save(storage+'-seed-version',seed.version);
+  }
   learn.checked=load(storage+'-enabled',false);
   personal.checked=learn.checked&&load(storage+'-personal',false);
   function enabled(){return learn.checked&&personal.checked;}
   function refresh(){
     const count=samples().length;
     info.textContent=count+' von 500 bestätigten Beispielen auf diesem Gerät';
-    byId('learn-export').disabled=byId('learn-delete').disabled=!count;
+    byId('learn-export').disabled=!count;byId('learn-delete').disabled=!count&&!seedProfiles().length;
     personal.disabled=!learn.checked;
     progress.hidden=!enabled();
     showConfirm();
   }
   function schedule(){
     clearTimeout(scheduled);
-    if(!enabled())model=null;
+    if(!enabled()){model=null;localProfiles=[];}
     refresh();
     if(!enabled())return;
-    progress.textContent='Auswertung in der nächsten Spielpause';
+    progress.textContent=(profiles().length?'Geprüfte persönliche Spitzenkorrektur aktiv · ':'')+'Auswertung in der nächsten Spielpause';
     function train(){
       if(!enabled())return;
       if(Scoreboard.game.hits.length&&!Scoreboard.locked()&&document.body.dataset.view==='match'){
         scheduled=setTimeout(train,1500);
         return;
       }
-      model=FrogAdaptive.fit(samples());
-      const status=model.active?'Persönliche Vorschläge aktiv':'Standardmodell aktiv';
+      model=FrogAdaptive.fit(samples());localProfiles=FrogAdaptive.fitGeometry(samples());
+      const status=(profiles().length?'Persönliche Spitzenkorrektur aktiv ('+profiles().length+' Kameraprofile) · ':'')+(model.active?'Persönliche Bildvorschläge aktiv':'Standard-Bildmodell aktiv');
       progress.textContent=status+' · '+model.throws+' Würfe, '+model.count+' Bildpaare · '+(model.ready?
         'Prüfgruppe mit '+model.test+' Ansichten. Persönlich richtig '+model.correct+', Standard '+model.baseline+'.':
         'Mindestens 8 Lernwürfe und 4 Prüfwürfe aus mehreren Aufnahmen nötig.');
@@ -107,6 +113,18 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
       odds:reading.odds?.slice(0,3).map(({label,share})=>({label,share}))};
     recent.set(reading.shotId,query);
     if(recent.size>100)recent.delete(recent.keys().next().value);
+    // Never override independent colour or neural evidence, or an occluded tip.
+    if(!reading.partial&&!/Farbhinweis|DeepDarts|Reflex|Schwache/.test(reading.review||'')){
+      const correction=FrogAdaptive.correctGeometry(profiles(),query);
+      if(correction){
+        reading.point=reading.position=correction.point;reading.label=correction.label;
+        if(window.FrogPrecision?.valid(reading.cloud)){
+          reading.cloud={...reading.cloud,center:correction.point};
+          reading.odds=window.FrogPrecision.distribution(reading.cloud).slice(0,3).map(({label,share})=>({label,share}));
+        }else reading.odds=[]; // Do not invent a probability for a point without a cloud.
+        reading.confirmation=true;reading.review='Persönliche Spitzenkorrektur · Feld prüfen';
+      }
+    }
     const suggestion=model?.predict(query);
     if(suggestion&&suggestion!==reading.label)reading.personal=suggestion;
   }
@@ -128,7 +146,7 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
   });
   byId('learn-delete').onclick=()=>{
     if(confirm('Alle Beispiele löschen und das persönliche Modell zurücksetzen?')&&save(storage,[])){
-      recent.clear();
+      recent.clear();save(storage+'-seed-off',true);localProfiles=[];
       model=null;
       schedule();
     }
@@ -141,6 +159,33 @@ if(!readOnly&&!document.body.classList.contains('sender-mode'))(()=>{
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   };
+  const importer=byId('learn-import'),fileInput=byId('learn-file');
+  if(importer&&fileInput){
+    importer.onclick=()=>fileInput.click();
+    fileInput.onchange=async()=>{
+      const file=fileInput.files?.[0];fileInput.value='';if(!file)return;
+      try{
+        if(file.size>5*1024*1024)throw Error('Datei zu groß');
+        const rows=JSON.parse(await file.text());
+        if(!Array.isArray(rows)||rows.length>500)throw Error('Keine gültige Korrekturdatei');
+        const cleaned=rows.filter(r=>r&&typeof r.id==='string'&&r.id.length<=100&&DartGame.parseHit(r.field)&&
+          Number.isFinite(new Date(r.at).getTime())&&typeof r.visit==='string'&&r.visit.length<=100&&Array.isArray(r.views))
+          .map(r=>({id:r.id,at:r.at,field:DartGame.parseHit(r.field).label,visit:r.visit,
+            readings:Array.isArray(r.readings)?r.readings.slice(0,2):[],
+            views:r.views.filter(v=>v&&FrogAdaptive.valid(v.patch)&&['A','B'].includes(v.camera)&&
+              Array.isArray(v.position)&&v.position.length===2&&v.position.every(Number.isFinite)&&
+              Math.hypot(...v.position)<=195&&DartGame.parseHit(v.base)&&Array.isArray(v.choices))
+              .slice(0,2).map(v=>({...v,choices:v.choices.filter(l=>DartGame.parseHit(l)).slice(0,64)}))}))
+          .filter(r=>r.views.length);
+        if(!cleaned.length)throw Error('Keine gültigen Lernbeispiele');
+        const all=new Map(samples().map(r=>[r.id,r]));
+        for(const row of cleaned)if(!all.has(row.id))all.set(row.id,row);
+        if(!save(storage,[...all.values()].sort((a,b)=>new Date(a.at)-new Date(b.at)).slice(-500)))return;
+        learn.checked=personal.checked=true;toggle();
+        info.textContent=cleaned.length+' bestätigte Beispiele geprüft · lokal gespeichert';
+      }catch(e){info.textContent='Import nicht möglich: '+e.message;}
+    };
+  }
   schedule();
   const welcome=byId('welcome'),shell=document.querySelector('.shell'),start=byId('enter-app');
   const note=byId('voice-info'),audioCache=new Map();

@@ -202,7 +202,7 @@ html.locked body>:not(#gate),html:not(.locked) #gate{display:none!important}
   </div>
 </section>
 <section class="view setup-view" data-screen="setup" aria-labelledby="settings-title" hidden>
-  <div class="screen-heading"><h1 id="settings-title">Einstellungen <small style="font-size:14px">v25.2</small></h1></div>
+  <div class="screen-heading"><h1 id="settings-title">Einstellungen <small style="font-size:14px">v25.3</small></h1></div>
 <section id="settings-panel" class="panel"><h2>Match konfigurieren</h2>
   <form id="settings">
     <label>Startpunkte<select id="start"><option value="301">301</option><option value="501" selected>501</option><option value="701">701</option></select></label>
@@ -242,7 +242,7 @@ Spieler 2</textarea></label>
   <label class="toggle"><input id="personal" type="checkbox"> Persönliche Feldvorschläge lernen</label>
   <p class="muted">Bei aktivierten persönlichen Vorschlägen sendet jede Kamera pro Wurf zwei 16 × 16 Pixel große Ausschnitte. Nur bestätigte oder korrigierte Beispiele werden lokal gespeichert und exportiert. Vorschläge müssen sich an getrennten Aufnahmen bewähren.</p>
   <p id="personal-info" role="status" hidden></p>
-  <div class="actions"><button id="learn-export">Beispiele exportieren</button><button id="learn-delete">Lernen zurücksetzen</button></div>
+  <div class="actions"><button id="learn-import" type="button">Beispiele importieren</button><input id="learn-file" type="file" accept=".json,application/json" hidden><button id="learn-export">Beispiele exportieren</button><button id="learn-delete">Lernen zurücksetzen</button></div>
   <small id="learn-info" role="status"></small><label class="toggle"><input id="motion" type="checkbox" checked> Treffer- und Matchanimationen</label><p class="muted">Die Einstellung für reduzierte Bewegung deines Geräts wird berücksichtigt.</p></section>
 </section>
 <section class="view training-view" data-screen="training" aria-labelledby="training-title" hidden>
@@ -350,7 +350,7 @@ Gast</textarea></label>
   </details>
 </section>
 <section class="view camera-view" data-screen="camera" aria-labelledby="camera-title" hidden>
-  <div class="screen-heading"><h1 id="camera-title">Kamera einrichten <small style="font-size:14px">v25.2</small></h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
+  <div class="screen-heading"><h1 id="camera-title">Kamera einrichten <small style="font-size:14px">v25.3</small></h1><a class="button secondary" href="#match" data-route="match">Zum Match</a></div>
 <section id="pairing-panel" class="panel">
   <h2>Kameras koppeln</h2>
   <label>Adresse des Verbindungsdienstes <input id="signal-url" type="url" placeholder="https://dart-signal.example"></label>
@@ -454,10 +454,10 @@ Gast</textarea></label>
   <p class="muted" id="capture-size">Vor dem Kalibrieren auswählen. Bei stockendem Bild HD testen.</p>
   <div class="actions"><button id="sender-start">Kamera starten</button><button id="sender-forget">Kopplung auf diesem Handy vergessen</button></div>
   <p id="sender-state" role="status"></p>
-  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 23.8.4</p>
+  <p class="muted" id="phone-analysis" role="status">Handykamera · Version 25.3</p>
   <video id="sender-preview" playsinline muted></video>
 </section>
-<script type="application/x-frog" data-app="vision.js?v=25.2"></script>
+<script type="application/x-frog" data-app="vision.js?v=25.3"></script>
 <script type="application/x-frog" data-app="dart-tip-model.js?v=21.0"></script>
 <script type="application/x-frog" data-app="video-model.js?v=21.0"></script>
 <script type="application/x-frog" data-app="clear-model.js?v=18.1"></script>
@@ -465,21 +465,22 @@ Gast</textarea></label>
 <script type="application/x-frog" data-app="football.js?v=18.1"></script>
 <script type="application/x-frog" data-app="game.js?v=25.0"></script>
 <script type="application/x-frog" data-app="training-board.js?v=18.1"></script>
-<script type="application/x-frog" data-app="registration.js?v=23.8.3"></script>
+<script type="application/x-frog" data-app="registration.js?v=25.3"></script>
 <script type="application/x-frog" data-app="event-model.js?v=18.1"></script>
-<script type="application/x-frog" data-app="adaptive.js?v=23.0"></script>
+<script type="application/x-frog" data-app="adaptive.js?v=25.3"></script>
 <script type="application/x-frog" data-app="score.js?v=25.0"></script>
-<script type="application/x-frog" data-app="precision.js?v=25.2"></script>
+<script type="application/x-frog" data-app="precision.js?v=25.3"></script>
 <script type="application/x-frog" data-app="fusion.js?v=25.0"></script>
-<script type="application/x-frog" data-app="duo.js?v=25.2"></script>
-<script type="application/x-frog" data-app="phone.js?v=25.2"></script>
-<script type="application/x-frog" data-app="camera.js?v=25.2"></script>
+<script type="application/x-frog" data-app="duo.js?v=25.3"></script>
+<script type="application/x-frog" data-app="phone.js?v=25.3"></script>
+<script type="application/x-frog" data-app="camera.js?v=25.3"></script>
 <script type="application/x-frog" data-app="pairing.js?v=23.8.4"></script>
 <script type="application/x-frog" data-app="stats-data.js?v=25.0"></script>
 <script type="application/x-frog" data-app="stats-ui.js?v=18.1"></script>
 <script type="application/x-frog" data-app="ui.js?v=23.8.4"></script>
 <script type="application/x-frog" data-app="design.js?v=25.0"></script>
-<script type="application/x-frog" data-app="match-tools.js?v=25.0"></script>
+<script type="application/x-frog" data-app="personal-profile.js?v=25.3"></script>
+<script type="application/x-frog" data-app="match-tools.js?v=25.3"></script>
 <script type="application/x-frog" data-app="flotte.js?v=23.8.6"></script>
 <script type="application/x-frog" data-app="video-lab.js?v=21.0"></script>
 <dialog id="consent" aria-labelledby="usage-title"><h2 id="usage-title">Darf die App mitzählen?</h2>

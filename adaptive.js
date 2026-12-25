@@ -97,7 +97,87 @@
         return gain>0&&visits.size>=2?suggestion:q.base;
       }};
   }
-  const api={capture,valid,fit};
+  // Learn a camera-specific *tip localisation* bias at an independently
+  // validated wire. Never alter the official board radii or infer a target
+  // from the player's score. Split by complete visits, not individual views.
+  const D=typeof module==='object'?require('./vision.js'):root.Darts;
+  const label=p=>{const [n,l]=D.score(...p);return n===0?'0':n===25?'25':l;};
+  const edges=[{r:99,ring:'T'},{r:107,ring:'T'},{r:162,ring:'D'},{r:170,ring:'D'}];
+  function shifted(point,edge,offset){
+    const r=Math.hypot(...point);if(!r)return point.slice();
+    const weight=Math.max(0,Math.min(1,(8-Math.abs(r-edge))/4));
+    return point.map(v=>v*(r+offset*weight)/r);
+  }
+  function fitGeometry(samples){
+    const groups=new Map();
+    for(const row of samples)for(const view of row?.views||[]){
+      if(!valid(view.patch)||view.partial||!Array.isArray(view.position)||view.position.length!==2||
+          !view.position.every(Number.isFinite)||!['A','B'].includes(view.camera)||!row.visit)continue;
+      const key=view.camera+':'+view.patch.pose.join(',');
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push({...view,field:row.field,visit:row.visit});
+    }
+    const profiles=[];
+    for(const group of groups.values()){
+      const visits=[...new Set(group.map(v=>v.visit))];
+      if(visits.length<6)continue;
+      const hold=new Set(visits.slice(-Math.ceil(visits.length/3)));
+      for(const {r:edge,ring} of edges){
+        // Use only physically adjacent outcomes in the same sector. Gross
+        // tip errors do not teach a spurious ring enlargement.
+        const usable=group.filter(v=>{
+          const r=Math.hypot(...v.position),base=label(v.position);
+          if(Math.abs(r-edge)>6||base!==v.base)return false;
+          const sector=D.score(...v.position)[1].replace(/^[DT]/,'');
+          if(edge===170&&base==='0')return false;
+          return /^\d+$/.test(sector)&&[sector,ring+sector,...(edge===170?['0']:[])].includes(v.field);
+        });
+        const train=usable.filter(v=>!hold.has(v.visit)),test=usable.filter(v=>hold.has(v.visit));
+        if(train.length<6||test.length<3||new Set(train.map(v=>v.visit)).size<3||
+            new Set(test.map(v=>v.visit)).size<2)continue;
+        function evaluate(list,offset){
+          let before=0,after=0,loss=0,gain=0;
+          for(const row of list){
+            const a=row.base===row.field,b=label(shifted(row.position,edge,offset))===row.field;
+            before+=Number(a);after+=Number(b);loss+=Number(a&&!b);gain+=Number(!a&&b);
+          }
+          return {before,after,loss,gain,n:list.length};
+        }
+        let best=null;
+        for(let i=-6;i<=6;i++){
+          const offset=i/2,report=evaluate(train,offset);
+          const merit=report.gain-2*report.loss-.025*Math.abs(offset);
+          if(!best||merit>best.merit)best={offset,report,merit};
+        }
+        if(!best.offset||best.report.gain<2||best.report.loss>1)continue;
+        const checked=evaluate(test,best.offset);
+        if(checked.gain<1||checked.loss!==0)continue;
+        profiles.push({camera:group[0].camera,pose:group[0].patch.pose.slice(),edge,offset:best.offset,
+          train:best.report,test:checked});
+      }
+    }
+    return profiles;
+  }
+  function validProfile(p){
+    return p&&['A','B'].includes(p.camera)&&Array.isArray(p.pose)&&p.pose.length===18&&
+      p.pose.every(v=>Number.isInteger(v)&&v>=0&&v<=1000)&&edges.some(e=>e.r===p.edge)&&
+      Number.isFinite(p.offset)&&Math.abs(p.offset)<=3&&p.test?.gain>=1&&p.test?.loss===0;
+  }
+  function correctGeometry(profiles,q){
+    if(q.partial||!valid(q.patch)||!Array.isArray(q.position)||!q.position.every(Number.isFinite))return null;
+    const r=Math.hypot(...q.position);
+    const options=(profiles||[]).filter(p=>validProfile(p)&&p.camera===q.camera&&
+      p.pose.every((x,i)=>Math.abs(x-q.patch.pose[i])<=12)&&Math.abs(r-p.edge)<=6)
+      .sort((a,b)=>Math.abs(r-a.edge)-Math.abs(r-b.edge)||b.test.n-a.test.n);
+    for(const p of options){
+      const moved=shifted(q.position,p.edge,p.offset),next=label(moved),base=label(q.position);
+      if(next!==base&&base===q.base)return {point:moved,label:next,profile:p};
+    }
+    return null;
+  }
+  const api={capture,valid,fit,fitGeometry,correctGeometry,validProfile,shifted};
+
   if(typeof module==='object')module.exports=api;
   else root.FrogAdaptive=api;
 })(globalThis);
+
